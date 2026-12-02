@@ -19,6 +19,7 @@ export const DEFAULT_STATE: AppState = {
     alwaysOnTop: true,
     bossKey: 'Alt+M',
     coffeePrice: 28,
+    offWorkTime: '18:00',
   },
   activeSession: null,
   sessions: [],

@@ -645,6 +645,16 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 />
               </label>
             </div>
+
+            <div className={`flex items-center justify-between px-3 py-1.5 rounded-[12px] ${wellClass}`}>
+              <span className={`text-[11px] ${subText}`}>下班彩蛋时间（到点欢呼）</span>
+              <input
+                type="time"
+                value={state.settings.offWorkTime || '18:00'}
+                onChange={(e) => updateSettings({ offWorkTime: e.target.value || '18:00' })}
+                className={`px-2 py-0.5 rounded-[8px] border outline-none text-[11.5px] tabular ${inputBg}`}
+              />
+            </div>
           </div>
 
           {/* Slacking Tags */}

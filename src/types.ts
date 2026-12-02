@@ -19,6 +19,7 @@ export interface AppSettings {
   alwaysOnTop: boolean;
   bossKey: string;
   coffeePrice: number;
+  offWorkTime: string; // e.g. "18:00" for clock-out celebration event
 }
 
 export interface ActiveSession {

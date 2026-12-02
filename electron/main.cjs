@@ -51,6 +51,7 @@ const DEFAULT_STATE = {
     alwaysOnTop: true,
     bossKey: 'Alt+M',
     coffeePrice: 28,
+    offWorkTime: '18:00',
   },
   activeSession: null, // { start: number, tag: string } | null
   sessions: [], // { id, start, end, tag, durationSec, earned }[]

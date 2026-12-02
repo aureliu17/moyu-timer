@@ -2,8 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays, Eye, EyeOff, MoveDiagonal2, Pause, Play, Tag, Volume2, VolumeX } from 'lucide-react';
 import type { AppState } from '../types';
 import { computeActiveEarned, getSessionsForDate, toDateKey } from '../store';
-import { getHarvestFishCount, MoyuPetScene, type PetHitTestFn } from './MoyuPetScene';
-import { playNewFishSound, playPetHeadSound, playPokeTankSound } from '../sound';
+import {
+  getHarvestFishCount,
+  MoyuPetScene,
+  type PetHitTestFn,
+  type PetTriggerEventFn,
+} from './MoyuPetScene';
+import { playCelebrateSound, playNewFishSound, playPetHeadSound, playPokeTankSound } from '../sound';
 
 interface PetWidgetProps {
   state: AppState;
@@ -63,8 +68,21 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   const isDraggingRef = useRef<boolean>(false);
   const lastIgnoreMouseRef = useRef<boolean | null>(null);
 
-  // Ultra-fast 3D silhouette hit-tester populated by MoyuPetScene
+  // Ultra-fast 3D silhouette hit-tester & imperative event hooks populated by MoyuPetScene
   const hitTestRef = useRef<PetHitTestFn | null>(null);
+  const triggerEventRef = useRef<PetTriggerEventFn | null>(null);
+  const stateMinutesRef = useRef<number>(0);
+
+  // Event tracking refs (hydration-safe, zero React re-render spam)
+  const mountedAtRef = useRef<number>(Date.now());
+  const stateStartMsRef = useRef<number>(Date.now());
+  const lastStretchStepRef = useRef<number>(0);
+  const pokeTimesRef = useRef<number[]>([]);
+  const firedClockRef = useRef<{ dateKey: string; lunch: boolean; clockOut: boolean }>({
+    dateKey: toDateKey(Date.now()),
+    lunch: false,
+    clockOut: false,
+  });
 
   // Window-level drag/resize listener cleanup
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -75,6 +93,8 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   const todayTotal = todayCompleted + activeEarned;
   const activeTag = state.activeSession?.tag || state.settings.currentTag || '放空';
   const harvestCount = getHarvestFishCount(todayTotal);
+  const todayCoffeeCount = Math.floor(todayTotal / Math.max(1, state.settings.coffeePrice || 28));
+  const offWorkTime = state.settings.offWorkTime || '18:00';
 
   useEffect(() => {
     hoveredRef.current = hovered;
@@ -152,15 +172,86 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     }, durationMs);
   }, []);
 
-  // Detect harvest fish milestones (1 -> 2 at ¥5, 2 -> 3 at ¥15)
+  // Reset continuous state duration counter whenever fishing <-> working switches
+  useEffect(() => {
+    stateStartMsRef.current = state.activeSession?.start ?? Date.now();
+    lastStretchStepRef.current = 0;
+  }, [isFishing, state.activeSession?.start]);
+
+  // Keep continuous state duration updated imperatively for MoyuPetScene (0 React re-renders)
+  useEffect(() => {
+    const startMs = state.activeSession?.start ?? stateStartMsRef.current;
+    stateMinutesRef.current = Math.max(0, (nowMs - startMs) / 60000);
+  }, [nowMs, state.activeSession?.start]);
+
+  // Spontaneous long-duration & workday clock events (pure 3D motion, zero text speech bubbles!)
+  useEffect(() => {
+    const checkSpontaneousEvents = () => {
+      if (!isVisible) return;
+      const now = new Date();
+      const dKey = toDateKey(now.getTime());
+      if (firedClockRef.current.dateKey !== dKey) {
+        firedClockRef.current = { dateKey: dKey, lunch: false, clockOut: false };
+      }
+
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+      // 1. Custom Clock-Out Celebration (e.g. 18:00, triggers once within a 3-min window!)
+      const [owH, owM] = offWorkTime.split(':').map((v) => Number(v));
+      if (Number.isFinite(owH) && Number.isFinite(owM)) {
+        const targetMin = owH * 60 + owM;
+        if (!firedClockRef.current.clockOut && nowMinutes >= targetMin && nowMinutes <= targetMin + 2) {
+          firedClockRef.current.clockOut = true;
+          triggerEventRef.current?.('event_clockout_party');
+          playCelebrateSound(soundEnabled);
+          showReaction('🎉', 'head', 1800);
+          return;
+        }
+      }
+
+      // 2. Noon Lunchtime Wiggle (12:00 - 12:02, once per day)
+      if (!firedClockRef.current.lunch && nowMinutes >= 12 * 60 && nowMinutes <= 12 * 60 + 2) {
+        firedClockRef.current.lunch = true;
+        triggerEventRef.current?.('event_lunch_wiggle');
+        return;
+      }
+
+      // 3. Long Continuous Work Stretch Nudge (every 40 min continuously idle/working -> pure 3D stretch + gentle ripple!)
+      if (!isFishing) {
+        const idleMins = Math.max(0, (Date.now() - stateStartMsRef.current) / 60000);
+        const step = Math.floor(idleMins / 40);
+        if (step >= 1 && step > lastStretchStepRef.current) {
+          lastStretchStepRef.current = step;
+          triggerEventRef.current?.('event_stretch_nudge');
+        }
+      }
+    };
+
+    const id = window.setInterval(checkSpontaneousEvents, 15000);
+    return () => window.clearInterval(id);
+  }, [isVisible, isFishing, offWorkTime, soundEnabled, showReaction]);
+
+  // Detect harvest fish milestones (1 -> 2 at ¥5, 2 -> 3 at ¥15) with hydration guard
   const prevHarvestRef = useRef<number>(harvestCount);
   useEffect(() => {
-    if (harvestCount > prevHarvestRef.current) {
+    if (harvestCount > prevHarvestRef.current && Date.now() - mountedAtRef.current > 1500) {
       playNewFishSound(soundEnabled);
-      showReaction(`🐟 +1`, 'tank', 1500);
+      triggerEventRef.current?.('event_new_fish_cheer');
+      showReaction('🐟 +1', 'tank', 1500);
     }
     prevHarvestRef.current = harvestCount;
   }, [harvestCount, soundEnabled, showReaction]);
+
+  // Detect coffee milestones (each full coffee cup earned today!) with hydration guard
+  const prevCoffeeRef = useRef<number>(todayCoffeeCount);
+  useEffect(() => {
+    if (todayCoffeeCount > prevCoffeeRef.current && Date.now() - mountedAtRef.current > 1500) {
+      playCelebrateSound(soundEnabled);
+      triggerEventRef.current?.('event_coffee_milestone');
+      showReaction('☕', 'head', 1500);
+    }
+    prevCoffeeRef.current = todayCoffeeCount;
+  }, [todayCoffeeCount, soundEnabled, showReaction]);
 
   useEffect(() => {
     return () => {
@@ -183,8 +274,12 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     const startScreenY = e.screenY;
     const startClientX = e.clientX;
     const startClientY = e.clientY;
+    const dragStartMs = Date.now();
     let lastX = startScreenX;
     let lastY = startScreenY;
+    let lastClientX = startClientX;
+    let lastClientY = startClientY;
+    let totalTravel = 0;
     let moved = false;
 
     const onWindowPointerMove = (ev: PointerEvent) => {
@@ -197,6 +292,11 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
       }
       if (moved) {
         wasDraggedRef.current = Date.now();
+        const stepDist = Math.max(
+          Math.hypot(ev.screenX - lastX, ev.screenY - lastY),
+          Math.hypot(ev.clientX - lastClientX, ev.clientY - lastClientY),
+        );
+        totalTravel += stepDist;
         if (window.moyuAPI) {
           const dx = ev.screenX - lastX;
           const dy = ev.screenY - lastY;
@@ -207,6 +307,8 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
       }
       lastX = ev.screenX;
       lastY = ev.screenY;
+      lastClientX = ev.clientX;
+      lastClientY = ev.clientY;
     };
 
     const cleanup = () => {
@@ -222,6 +324,10 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
       if (moved) {
         wasDraggedRef.current = Date.now();
         window.moyuAPI?.endPetDrag();
+        // Playful fast shake-drag triggers cute dizzy head-shake recovery!
+        if (totalTravel > 360 && Date.now() - dragStartMs < 1500) {
+          triggerEventRef.current?.('event_dizzy_recover');
+        }
       }
       evaluateHitAt(ev.clientX, ev.clientY);
     };
@@ -302,8 +408,18 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   }, [onToggleFishing]);
 
   const handlePokeTank = useCallback(() => {
-    playPokeTankSound(soundEnabled);
-    showReaction('🫧', 'tank', 950);
+    const now = Date.now();
+    pokeTimesRef.current = [...pokeTimesRef.current.filter((ts) => now - ts < 2200), now];
+    if (pokeTimesRef.current.length >= 3) {
+      // 3x rapid pokes -> Fish Frenzy Party!
+      pokeTimesRef.current = [];
+      playNewFishSound(soundEnabled);
+      triggerEventRef.current?.('event_fish_frenzy');
+      showReaction('🫧🫧', 'tank', 1400);
+    } else {
+      playPokeTankSound(soundEnabled);
+      showReaction('🫧', 'tank', 950);
+    }
   }, [soundEnabled, showReaction]);
 
   const handlePetHead = useCallback(() => {
@@ -443,6 +559,8 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           isVisible={isVisible}
           wasDraggedRef={wasDraggedRef}
           hitTestRef={hitTestRef}
+          triggerEventRef={triggerEventRef}
+          stateMinutesRef={stateMinutesRef}
           onCatClick={handleCatClick}
           onPokeTank={handlePokeTank}
           onPetHead={handlePetHead}

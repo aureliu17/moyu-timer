@@ -86,3 +86,15 @@ export function playNewFishSound(enabled: boolean) {
   playWaterDrop(ctx, now + 0.11, 783.99, 810, 0.055, 0.22);
   playWaterDrop(ctx, now + 0.22, 1046.5, 1090, 0.06, 0.30);
 }
+
+export function playCelebrateSound(enabled: boolean) {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  // Soft warm 4-note music-box chime for coffee milestone / clock-out party
+  playWaterDrop(ctx, now, 523.25, 535, 0.05, 0.18);
+  playWaterDrop(ctx, now + 0.09, 659.25, 675, 0.05, 0.18);
+  playWaterDrop(ctx, now + 0.18, 783.99, 800, 0.055, 0.22);
+  playWaterDrop(ctx, now + 0.29, 1046.5, 1075, 0.065, 0.34);
+}
