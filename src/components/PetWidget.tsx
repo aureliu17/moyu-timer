@@ -61,6 +61,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
 
   const reactionTimerRef = useRef<number | null>(null);
   const reactionIdRef = useRef(0);
+  const hoverOnTimerRef = useRef<number | null>(null);
   const hoverOffTimerRef = useRef<number | null>(null);
 
   // Records timestamp of last completed window drag so R3F ignores post-drag mouseup click
@@ -126,12 +127,24 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           window.clearTimeout(hoverOffTimerRef.current);
           hoverOffTimerRef.current = null;
         }
-        if (!hoveredRef.current) setHovered(true);
-      } else if (hoveredRef.current && hoverOffTimerRef.current === null) {
-        hoverOffTimerRef.current = window.setTimeout(() => {
-          setHovered(false);
-          hoverOffTimerRef.current = null;
-        }, 420);
+        if (!hoveredRef.current && hoverOnTimerRef.current === null) {
+          // Gentle 160ms dwell before showing hover controls so quick cat clicks never flash buttons
+          hoverOnTimerRef.current = window.setTimeout(() => {
+            setHovered(true);
+            hoverOnTimerRef.current = null;
+          }, 160);
+        }
+      } else {
+        if (hoverOnTimerRef.current !== null) {
+          window.clearTimeout(hoverOnTimerRef.current);
+          hoverOnTimerRef.current = null;
+        }
+        if (hoveredRef.current && hoverOffTimerRef.current === null) {
+          hoverOffTimerRef.current = window.setTimeout(() => {
+            setHovered(false);
+            hoverOffTimerRef.current = null;
+          }, 420);
+        }
       }
     },
     [updateIgnoreMouse],
@@ -145,6 +158,10 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     const onMouseLeave = () => {
       if (isDraggingRef.current) return;
       updateIgnoreMouse(true);
+      if (hoverOnTimerRef.current !== null) {
+        window.clearTimeout(hoverOnTimerRef.current);
+        hoverOnTimerRef.current = null;
+      }
       if (hoverOffTimerRef.current !== null) {
         window.clearTimeout(hoverOffTimerRef.current);
         hoverOffTimerRef.current = null;
@@ -257,6 +274,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     return () => {
       dragCleanupRef.current?.();
       if (reactionTimerRef.current !== null) window.clearTimeout(reactionTimerRef.current);
+      if (hoverOnTimerRef.current !== null) window.clearTimeout(hoverOnTimerRef.current);
       if (hoverOffTimerRef.current !== null) window.clearTimeout(hoverOffTimerRef.current);
     };
   }, []);
@@ -456,6 +474,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           <button
             type="button"
             data-interactive-ui="true"
+            aria-label={isFishing ? '暂停摸鱼' : '开始摸鱼'}
             onClick={(e) => {
               e.stopPropagation();
               onToggleFishing();
@@ -463,7 +482,6 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             className={`${glassClass} ${
               hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
             } px-2 py-1 rounded-full text-[10.5px] flex items-center gap-1 cursor-pointer transition hover:scale-105 shrink-0`}
-            title={isFishing ? '暂停摸鱼' : '开始摸鱼'}
           >
             {isFishing ? <Pause className="w-2.5 h-2.5 text-[#e68443]" /> : <Play className="w-2.5 h-2.5 text-[#55aba5]" />}
             <span>{isFishing ? '摸鱼' : '打盹'}</span>
@@ -472,6 +490,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           <button
             type="button"
             data-interactive-ui="true"
+            aria-label="切换姿势标签"
             onClick={(e) => {
               e.stopPropagation();
               onCycleTag();
@@ -479,7 +498,6 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             className={`${glassClass} ${
               hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
             } px-2 py-1 rounded-full text-[10.5px] ${subText} flex items-center gap-1 cursor-pointer transition hover:scale-105 min-w-0`}
-            title={`当前姿势：${activeTag}（点击切换）`}
           >
             <Tag className="w-2.5 h-2.5 opacity-75 shrink-0" />
             <span className="max-w-[46px] truncate">{activeTag}</span>
@@ -490,6 +508,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           <button
             type="button"
             data-interactive-ui="true"
+            aria-label={soundEnabled ? '静音' : '开启音效'}
             onClick={(e) => {
               e.stopPropagation();
               onToggleSound();
@@ -497,13 +516,13 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             className={`${glassClass} ${
               hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
             } p-1.5 rounded-full cursor-pointer transition hover:scale-105`}
-            title={soundEnabled ? '轻音效已开（点击静音）' : '轻音效静音（点击开启水滴声）'}
           >
             {soundEnabled ? <Volume2 className="w-3 h-3 text-[#55aba5]" /> : <VolumeX className="w-3 h-3 opacity-70" />}
           </button>
           <button
             type="button"
             data-interactive-ui="true"
+            aria-label={showMoneyAlways ? '隐藏金额' : '显示金额'}
             onClick={(e) => {
               e.stopPropagation();
               onToggleShowMoney();
@@ -511,13 +530,13 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             className={`${glassClass} ${
               hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
             } p-1.5 rounded-full cursor-pointer transition hover:scale-105`}
-            title={showMoneyAlways ? '点击切换为「平时隐藏金额」' : '点击切换为「常显金额」'}
           >
             {showMoneyAlways ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-[#e68443]" />}
           </button>
           <button
             type="button"
             data-interactive-ui="true"
+            aria-label="摸鱼手账"
             onClick={(e) => {
               e.stopPropagation();
               onToggleCard();
@@ -525,18 +544,16 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             className={`${glassClass} ${
               hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
             } p-1.5 rounded-full cursor-pointer transition hover:scale-105`}
-            title="打开摸鱼手账本"
           >
             <CalendarDays className="w-3 h-3" />
           </button>
         </div>
       </div>
 
-      {/* 3D Interactive Healing Cat + Frosted Fishbowl (native WebGL crispness at every scale!) */}
+      {/* 3D Interactive Healing Cat + Frosted Fishbowl (zero intrusive OS hover tooltip!) */}
       <div
         className="relative"
         style={{ width: `${canvasW}px`, height: `${canvasH}px` }}
-        title="点小猫开关摸鱼 · 点鱼缸逗鱼 · 划过猫头摸摸头 · 按住拖动 · Ctrl+滚轮缩放"
       >
         {reaction && (
           <div
@@ -576,6 +593,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
         <button
           type="button"
           data-interactive-ui="true"
+          aria-label="摸鱼手账"
           onClick={(e) => {
             e.stopPropagation();
             onToggleCard();
@@ -583,7 +601,6 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           className={`${glassClass} ${
             showMoneyAlways || hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
           } px-2.5 py-1 rounded-full flex items-center gap-1.5 cursor-pointer transition-transform duration-200 hover:scale-[1.04] active:scale-95`}
-          title="点击展开摸鱼手账本"
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
@@ -618,11 +635,11 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           type="button"
           data-interactive-ui="true"
           data-resize-handle="true"
+          aria-label="缩放大小"
           onPointerDown={handleResizePointerDown}
           className={`${glassClass} ${
             hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
           } p-1 rounded-full cursor-nwse-resize transition hover:scale-110`}
-          title="按住拖动放大或缩小桌宠"
         >
           <MoveDiagonal2 className={`w-3 h-3 ${subText}`} />
         </button>

@@ -73,6 +73,16 @@ function getPetSize(scale) {
   };
 }
 
+function getPerSecondRate(settings) {
+  const amount = Math.max(0, Number(settings.salaryAmount) || 0);
+  const days = Math.max(1, Number(settings.workDaysPerMonth) || 21.75);
+  const hours = Math.max(1, Number(settings.workHoursPerDay) || 8);
+  let hourly = amount / (days * hours);
+  if (settings.salaryMode === 'hourly') hourly = amount;
+  else if (settings.salaryMode === 'daily') hourly = amount / hours;
+  return hourly / 3600;
+}
+
 function loadState() {
   try {
     const file = DATA_FILE();
@@ -84,6 +94,8 @@ function loadState() {
         ...DEFAULT_STATE,
         ...parsed,
         settings: mergedSettings,
+        // Never resume a stale timer from a previous run / crash across app restarts
+        activeSession: null,
         sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       };
     }
@@ -101,6 +113,28 @@ function persistState() {
   } catch (err) {
     console.error('Failed to persist state:', err);
   }
+}
+
+function settleActiveSession(nowMs = Date.now()) {
+  if (!appState || !appState.activeSession) return;
+  const active = appState.activeSession;
+  const durationSec = Math.max(0, (nowMs - active.start) / 1000);
+  const earned = durationSec * getPerSecondRate(appState.settings);
+  if (durationSec >= 1) {
+    appState.sessions = [
+      {
+        id: `${active.start}-${Math.random().toString(36).slice(2, 7)}`,
+        start: active.start,
+        end: nowMs,
+        tag: active.tag || appState.settings.currentTag || '放空',
+        durationSec,
+        earned,
+      },
+      ...appState.sessions,
+    ];
+  }
+  appState.activeSession = null;
+  persistState();
 }
 
 function broadcastState(senderWebContents) {
@@ -312,7 +346,7 @@ function createTrayIcon() {
   }
   const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
-  tray.setToolTip('摸鱼计时器 · 点击隐藏/显示');
+  tray.setToolTip('摸鱼小猫');
 
   const rebuildMenu = () => {
     const menu = Menu.buildFromTemplate([
@@ -513,6 +547,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     registerStaticProtocol();
     appState = loadState();
+    persistState();
     setupIPC();
     createWindows();
     createTrayIcon();
@@ -522,7 +557,12 @@ if (!gotLock) {
     screen.on('display-metrics-changed', ensurePetVisibleOnScreen);
   });
 
+  app.on('before-quit', () => {
+    settleActiveSession();
+  });
+
   app.on('will-quit', () => {
+    settleActiveSession();
     globalShortcut.unregisterAll();
   });
 }

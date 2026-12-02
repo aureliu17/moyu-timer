@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  HelpCircle,
   Moon,
   Pause,
   Pin,
@@ -63,6 +64,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const todayKey = toDateKey(nowMs);
 
   const [activeTab, setActiveTab] = useState<CardTab>('journal');
+  const [showGuide, setShowGuide] = useState(false);
   const [viewYear, setViewYear] = useState(todayDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(todayDate.getMonth());
   const [selectedKey, setSelectedKey] = useState(todayKey);
@@ -194,18 +196,18 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   })();
 
   const TABS: Array<{ id: CardTab; label: string; icon: React.ReactNode }> = [
-    { id: 'journal', label: '手账', icon: <BookOpen className="w-3.5 h-3.5" /> },
-    { id: 'skins', label: '猫猫', icon: <Cat className="w-3.5 h-3.5" /> },
-    { id: 'settings', label: '设置', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+    { id: 'journal', label: '手账', icon: <BookOpen className="w-3 h-3 shrink-0" /> },
+    { id: 'skins', label: '猫猫', icon: <Cat className="w-3 h-3 shrink-0" /> },
+    { id: 'settings', label: '设置', icon: <SlidersHorizontal className="w-3 h-3 shrink-0" /> },
   ];
 
   return (
     <div className={`${panelClass} w-[344px] h-[484px] rounded-[26px] p-3.5 flex flex-col select-none`}>
       {/* Cozy Stationery Top Bar: Title + Warm Segmented Tabs */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 shrink-0">
-        <div className="flex items-center gap-1.5 pl-0.5">
+      <div className="flex items-center justify-between gap-1.5 pb-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 pl-0.5 shrink-0 whitespace-nowrap">
           <span
-            className={`w-2.5 h-2.5 rounded-full ${
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
               state.activeSession
                 ? 'bg-[#ea8442] shadow-[0_0_8px_rgba(234,132,66,0.75)] animate-pulse'
                 : isDark
@@ -213,19 +215,22 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   : 'bg-[#6ec2bd]'
             }`}
           />
-          <span className="text-[13.5px] font-semibold tracking-tight">摸鱼手账</span>
+          <span className="text-[13px] font-semibold tracking-tight whitespace-nowrap">摸鱼猫</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           <div className={`flex items-center p-0.5 rounded-full ${wellClass}`}>
             {TABS.map((t) => {
-              const active = activeTab === t.id;
+              const active = !showGuide && activeTab === t.id;
               return (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11.5px] flex items-center gap-1 transition cursor-pointer ${
+                  onClick={() => {
+                    setShowGuide(false);
+                    setActiveTab(t.id);
+                  }}
+                  className={`px-2 py-1 rounded-full text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
                     active
                       ? isDark
                         ? 'bg-[#46382f] text-[#fff6ea] shadow-xs font-medium'
@@ -240,12 +245,21 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             })}
           </div>
 
+          <button
+            type="button"
+            aria-label="互动指南"
+            onClick={() => setShowGuide((v) => !v)}
+            className={`p-1.5 rounded-full transition cursor-pointer ${showGuide ? activeChip : chipBg}`}
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+          </button>
+
           {onClose && (
             <button
               type="button"
+              aria-label="收起"
               onClick={onClose}
               className={`p-1.5 rounded-full transition cursor-pointer ${chipBg}`}
-              title="收起"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -253,8 +267,29 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         </div>
       </div>
 
+      {/* QUIET IN-CARD INTERACTION GUIDE (only visible when clicking ?) */}
+      {showGuide && (
+        <div className="flex-1 overflow-y-auto thin-scroll space-y-2 pr-0.5 text-xs min-h-0 pt-1">
+          <div className="font-semibold px-0.5">互动指南</div>
+          {[
+            ['点小猫', '开始 / 暂停摸鱼'],
+            ['点鱼缸', '逗鱼吐泡泡（连点 3 下鱼群派对）'],
+            ['抚摸猫头', '眯眼晃脑 + 冒爱心'],
+            ['按住拖动', '移动位置（快速甩动会晕头）'],
+            ['缩放大小', '悬停拖右下角箭头 / Ctrl + 滚轮'],
+            ['收获小鱼', '当日满 ¥5 / ¥15 游出第 2、3 条鱼'],
+            ['老板键', `${state.settings.bossKey} 一键隐身并停帧省电`],
+          ].map(([key, desc]) => (
+            <div key={key} className={`flex items-center justify-between px-3 py-2 rounded-[13px] ${wellClass}`}>
+              <span className="font-medium shrink-0">{key}</span>
+              <span className={`text-[11px] text-right ${subText}`}>{desc}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* TAB 1: COZY HAND-JOURNAL (Summary + Ceramic Heatmap Calendar + Daily Notes) */}
-      {activeTab === 'journal' && (
+      {!showGuide && activeTab === 'journal' && (
         <div className="flex-1 flex flex-col min-h-0">
           {/* Warm Linen Harvest Summary Ticket */}
           <div className={`${wellClass} rounded-[18px] px-3.5 py-2.5 flex items-center justify-between shrink-0`}>
@@ -265,7 +300,6 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   className={`text-[10px] px-1.5 py-0.5 rounded-full tabular ${
                     isDark ? 'bg-[#334b49] text-[#c7eeea]' : 'bg-[#ddf2ef] text-[#2c6d68]'
                   }`}
-                  title="鱼缸收获：默认 1 条小鱼，今日满 ¥5 游来第 2 条金鱼，满 ¥15 游来第 3 条粉鱼"
                 >
                   🐟 ×{harvestFishCount}
                 </span>
@@ -398,9 +432,9 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   <span className={`font-semibold tabular ${accentMoney}`}>+¥{activeEarned.toFixed(2)}</span>
                   <button
                     type="button"
+                    aria-label="暂停摸鱼"
                     onClick={onToggleFishing}
                     className={`p-1 rounded-full transition cursor-pointer ${chipBg}`}
-                    title="歇会儿（结束本次摸鱼）"
                   >
                     <Pause className="w-3 h-3" />
                   </button>
@@ -428,9 +462,9 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   <span className="font-semibold tabular">+¥{s.earned.toFixed(2)}</span>
                   <button
                     type="button"
+                    aria-label="删除"
                     onClick={() => deleteSession(s.id)}
                     className={`opacity-0 group-hover:opacity-100 p-1 rounded-full transition cursor-pointer hover:text-rose-500 ${subText}`}
-                    title="删掉这条"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -441,7 +475,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             {selectedSessions.length === 0 && !(isSelectedToday && state.activeSession) && (
               <div className={`h-full flex flex-col items-center justify-center gap-2 py-3 ${subText}`}>
                 <span className="text-[11.5px]">
-                  {isSelectedToday ? '点一下小猫，开始今天的第一条鱼吧' : '这一天没有摸鱼记录'}
+                  {isSelectedToday ? '今天还没摸鱼' : '当日无记录'}
                 </span>
                 {isSelectedToday && (
                   <button
@@ -459,15 +493,12 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         </div>
       )}
 
-      {/* TAB 2: COLLECTIBLE CAT STUDIO (6 Blind-Box Skins + Pet Size + Time-of-Day Lighting) */}
-      {activeTab === 'skins' && (
+      {/* TAB 2: COLLECTIBLE CAT STUDIO (6 Skins + Pet Size + Lighting) */}
+      {!showGuide && activeTab === 'skins' && (
         <div className="flex-1 overflow-y-auto thin-scroll space-y-3.5 pr-0.5 text-xs min-h-0">
-          {/* Blind-Box Skin Collection Grid */}
+          {/* Skin Collection Grid */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between px-0.5">
-              <span className="font-semibold">盲盒毛色图鉴</span>
-              <span className={`text-[11px] ${subText}`}>全部免费 · 点击即换</span>
-            </div>
+            <div className="font-semibold px-0.5">毛色</div>
 
             <div className="grid grid-cols-2 gap-2">
               {CAT_SKINS.map((s) => {
@@ -485,7 +516,6 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                         : `${wellClass} hover:scale-[1.01]`
                     }`}
                   >
-                    {/* Cute Cat-Ear Mini Ceramic Badge */}
                     <div className="relative w-9 h-9 shrink-0 flex items-center justify-center">
                       <span
                         className="w-8 h-8 rounded-full border-2 border-white/80 shadow-xs block"
@@ -509,10 +539,10 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             </div>
           </div>
 
-          {/* Pet Size Presets + Drag-Resize Hint */}
+          {/* Pet Size Presets */}
           <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
             <div className="flex items-center justify-between px-0.5">
-              <span className="font-semibold">桌宠大小</span>
+              <span className="font-semibold">大小</span>
               <span className={`tabular text-[11px] font-medium ${accentMoney}`}>
                 {Math.round(currentScale * 100)}%
               </span>
@@ -535,19 +565,11 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 );
               })}
             </div>
-            <div className={`text-[10.5px] px-0.5 ${subText}`}>
-              提示：悬停小猫时，拖右下角小箭头也能自由无级放大缩小
-            </div>
           </div>
 
-          {/* Time-of-Day Natural Lighting Switch */}
+          {/* Lighting Switch */}
           <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
-            <div className="flex items-center justify-between px-0.5">
-              <span className="font-semibold">鱼缸氛围灯光</span>
-              <span className={`text-[10.5px] ${subText}`}>
-                {lightingMode === 'auto' ? '跟随早/晚自然变光' : '全天晴日暖阳'}
-              </span>
-            </div>
+            <div className="font-semibold px-0.5">灯光</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -557,7 +579,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>随时间柔光</span>
+                <span>随时间</span>
               </button>
               <button
                 type="button"
@@ -567,7 +589,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 }`}
               >
                 <Sun className="w-3.5 h-3.5" />
-                <span>恒定暖阳</span>
+                <span>暖阳</span>
               </button>
             </div>
           </div>
@@ -575,7 +597,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
       )}
 
       {/* TAB 3: MINIMAL PREFERENCES (Salary, Tags, Appearance, Sound, Boss Key) */}
-      {activeTab === 'settings' && (
+      {!showGuide && activeTab === 'settings' && (
         <div className="flex-1 overflow-y-auto thin-scroll space-y-3.5 pr-0.5 text-xs min-h-0">
           {/* Salary Conversion */}
           <div className="space-y-2">
@@ -647,7 +669,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             </div>
 
             <div className={`flex items-center justify-between px-3 py-1.5 rounded-[12px] ${wellClass}`}>
-              <span className={`text-[11px] ${subText}`}>下班彩蛋时间（到点欢呼）</span>
+              <span className={`text-[11px] ${subText}`}>下班时间</span>
               <input
                 type="time"
                 value={state.settings.offWorkTime || '18:00'}
@@ -690,7 +712,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             <div className="flex gap-1.5">
               <input
                 type="text"
-                placeholder="新增标签，如 刷手机"
+                placeholder="新增标签"
                 maxLength={10}
                 value={newTagText}
                 onChange={(e) => setNewTagText(e.target.value)}
@@ -699,6 +721,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               />
               <button
                 type="button"
+                aria-label="添加标签"
                 onClick={addTag}
                 className={`px-2.5 rounded-[12px] transition cursor-pointer flex items-center gap-1 ${chipBg}`}
               >
@@ -709,7 +732,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
 
           {/* Desktop & Theme Preferences */}
           <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
-            <div className="font-semibold px-0.5">手账纸色与桌面</div>
+            <div className="font-semibold px-0.5">外观与桌面</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -728,25 +751,25 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 }`}
               >
                 <Pin className="w-3.5 h-3.5" />
-                <span>{state.settings.alwaysOnTop ? '始终置顶' : '取消置顶'}</span>
+                <span>{state.settings.alwaysOnTop ? '始终置顶' : '未置顶'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => updateSettings({ showMoneyAlways: !(state.settings.showMoneyAlways ?? true) })}
-                className={`col-span-2 py-2 px-3 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`py-2 px-2.5 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
                   !(state.settings.showMoneyAlways ?? true) ? activeChip : chipBg
                 }`}
               >
                 {(state.settings.showMoneyAlways ?? true) ? (
                   <>
                     <Eye className="w-3.5 h-3.5" />
-                    <span>桌面金额常显（点击切为仅悬停显示）</span>
+                    <span>金额常显</span>
                   </>
                 ) : (
                   <>
                     <EyeOff className="w-3.5 h-3.5" />
-                    <span>平时隐藏金额（悬停小猫才显示）</span>
+                    <span>悬停显金额</span>
                   </>
                 )}
               </button>
@@ -754,26 +777,26 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               <button
                 type="button"
                 onClick={() => updateSettings({ soundEnabled: !(state.settings.soundEnabled ?? false) })}
-                className={`col-span-2 py-2 px-3 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`py-2 px-2.5 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
                   state.settings.soundEnabled ? activeChip : chipBg
                 }`}
               >
                 {state.settings.soundEnabled ? (
                   <>
                     <Volume2 className="w-3.5 h-3.5" />
-                    <span>轻音效已开（水滴 / 逗鱼 / 摸头声）</span>
+                    <span>轻音效</span>
                   </>
                 ) : (
                   <>
                     <VolumeX className="w-3.5 h-3.5" />
-                    <span>轻音效静音（办公防社死 · 点击开启）</span>
+                    <span>静音</span>
                   </>
                 )}
               </button>
             </div>
 
             <div className={`flex items-center justify-between px-3 py-2 rounded-[13px] ${wellClass}`}>
-              <span className={subText}>老板键一键隐身</span>
+              <span className={subText}>老板键</span>
               <span className="font-mono font-semibold">{state.settings.bossKey}</span>
             </div>
           </div>

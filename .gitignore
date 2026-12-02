@@ -9,9 +9,10 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Local Windows convenience launchers
+# Local Windows convenience launchers & personal agent rules
 启动摸鱼小猫.bat
 启动摸鱼小猫.vbs
+AGENTS.md
 
 # Blender binary & prototype files (reproducible via blender/build_moyu_v2_prod.py)
 blender/*.blend
