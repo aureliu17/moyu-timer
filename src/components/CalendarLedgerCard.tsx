@@ -25,14 +25,20 @@ import type { AppSettings, AppState, SalaryMode } from '../types';
 import { CAT_SKINS } from '../skins';
 import {
   computeActiveEarned,
+  computeTodayNetSlackingSec,
   formatDuration,
+  formatSignedMoney,
   formatTimeHM,
   getHourlyRate,
   getMonthTotals,
+  getSessionKind,
   getSessionsForDate,
+  isOvernightRange,
+  isOvertimeNow,
   toDateKey,
 } from '../store';
 import { getHarvestFishCount } from './MoyuPetScene';
+import { TimePickerPill } from './TimePickerPill';
 
 interface CalendarLedgerCardProps {
   state: AppState;
@@ -79,9 +85,19 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
     () => getSessionsForDate(state.sessions, todayKey).reduce((acc, s) => acc + s.earned, 0),
     [state.sessions, todayKey],
   );
-  const { durationSec: activeSec, earned: activeEarned } = computeActiveEarned(state, nowMs);
+  const { durationSec: activeSec, earned: activeEarned, kind: activeKind } = computeActiveEarned(state, nowMs);
+  const isOvertimeActive = Boolean(state.activeSession && activeKind === 'overtime');
   const todayTotal = todayCompleted + activeEarned;
-  const harvestFishCount = getHarvestFishCount(todayTotal);
+  const isTodayNegative = todayTotal < -0.004;
+  const netSlackingSec = computeTodayNetSlackingSec(state, nowMs);
+  const harvestFishCount = getHarvestFishCount(netSlackingSec);
+  const isNowOvertimeHour = isOvertimeNow(nowMs, state.settings);
+  const workStartTime = state.settings.workStartTime || '09:00';
+  const workEndTime = state.settings.workEndTime || state.settings.offWorkTime || '18:00';
+  const lunchEnabled = state.settings.lunchEnabled !== false;
+  const lunchStartTime = state.settings.lunchStartTime || '12:00';
+  const lunchEndTime = state.settings.lunchEndTime || '13:30';
+  const isNightShift = isOvernightRange(workStartTime, workEndTime);
 
   const selectedSessions = useMemo(
     () => getSessionsForDate(state.sessions, selectedKey),
@@ -90,7 +106,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const selectedDayInfo = dayMap.get(selectedKey) || { earned: 0, durationSec: 0 };
   const isSelectedToday = selectedKey === todayKey;
   const hourlyRate = getHourlyRate(state.settings);
-  const coffeeCount = Math.floor(monthEarned / Math.max(1, state.settings.coffeePrice || 28));
+  const coffeeCount = Math.max(0, Math.floor(monthEarned / Math.max(1, state.settings.coffeePrice || 28)));
   const currentScale = state.settings.petScale ?? 1.0;
   const lightingMode = state.settings.lightingMode ?? 'auto';
 
@@ -167,10 +183,16 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
     ? 'bg-[#2c241f] border-[#4b3d35] text-[#f7efe4] focus:border-[#f09e5b]'
     : 'bg-[#fffcf7] border-[#e2d2be] text-[#3f3027] focus:border-[#e68443]';
   const accentMoney = isDark ? 'text-[#f6b479]' : 'text-[#cf6a29]';
+  const overtimeMoney = isDark ? 'text-[#f092a0]' : 'text-[#c24d61]';
 
-  // Soft watercolor-ceramic calendar tiles (parchment -> mint water -> warm apricot -> coral glow)
+  // Soft watercolor-ceramic calendar tiles (dusty-rose for net overtime / parchment / mint / apricot / coral)
   const getHeatClass = (earned: number) => {
-    if (earned <= 0) {
+    if (earned < -0.004) {
+      return isDark
+        ? 'bg-[#4f2d36] text-[#f4b3be]'
+        : 'bg-[#f8dce1] text-[#a33b4f]';
+    }
+    if (earned <= 0.004) {
       return isDark
         ? 'bg-[#2e2621] text-[#8d7c6e]'
         : 'bg-[#f4ece0] text-[#a59180]';
@@ -208,11 +230,13 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         <div className="flex items-center gap-1.5 pl-0.5 shrink-0 whitespace-nowrap">
           <span
             className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              state.activeSession
-                ? 'bg-[#ea8442] shadow-[0_0_8px_rgba(234,132,66,0.75)] animate-pulse'
-                : isDark
-                  ? 'bg-[#6ec2bd]/70'
-                  : 'bg-[#6ec2bd]'
+              isOvertimeActive
+                ? 'bg-[#d65d72] shadow-[0_0_8px_rgba(214,93,114,0.8)] animate-pulse'
+                : state.activeSession
+                  ? 'bg-[#ea8442] shadow-[0_0_8px_rgba(234,132,66,0.75)] animate-pulse'
+                  : isDark
+                    ? 'bg-[#6ec2bd]/70'
+                    : 'bg-[#6ec2bd]'
             }`}
           />
           <span className="text-[13px] font-semibold tracking-tight whitespace-nowrap">摸鱼猫</span>
@@ -272,12 +296,13 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         <div className="flex-1 overflow-y-auto thin-scroll space-y-2 pr-0.5 text-xs min-h-0 pt-1">
           <div className="font-semibold px-0.5">互动指南</div>
           {[
-            ['点小猫', '开始 / 暂停摸鱼'],
+            ['点小猫', '上班内摸鱼，时段外（含午休）算加班倒扣'],
             ['点鱼缸', '逗鱼吐泡泡（连点 3 下鱼群派对）'],
             ['抚摸猫头', '眯眼晃脑 + 冒爱心'],
             ['按住拖动', '移动位置（快速甩动会晕头）'],
             ['缩放大小', '悬停拖右下角箭头 / Ctrl + 滚轮'],
-            ['收获小鱼', '当日满 ¥5 / ¥15 游出第 2、3 条鱼'],
+            ['收获小鱼', '净摸鱼满 20 / 45 分钟游出，加班倒扣'],
+            ['自动停表', '忘关摸鱼到午休或下班点自动结算'],
             ['老板键', `${state.settings.bossKey} 一键隐身并停帧省电`],
           ].map(([key, desc]) => (
             <div key={key} className={`flex items-center justify-between px-3 py-2 rounded-[13px] ${wellClass}`}>
@@ -304,18 +329,24 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   🐟 ×{harvestFishCount}
                 </span>
               </div>
-              <div className="flex items-baseline gap-0.5 mt-0.5">
-                <span className={`text-xs font-medium ${subText}`}>¥</span>
+              <div className={`flex items-baseline gap-0.5 mt-0.5 ${isTodayNegative ? overtimeMoney : ''}`}>
+                <span className={`text-xs font-medium ${isTodayNegative ? overtimeMoney : subText}`}>
+                  {isTodayNegative ? '-¥' : '¥'}
+                </span>
                 <span className="text-[26px] font-semibold tracking-tight tabular leading-none">
-                  {todayTotal.toFixed(2)}
+                  {Math.abs(todayTotal).toFixed(2)}
                 </span>
               </div>
             </div>
 
             <div className={`pl-3 border-l border-dashed ${divider} text-right`}>
               <div className={`text-[11px] ${subText}`}>{viewMonth + 1}月攒下</div>
-              <div className={`text-sm font-semibold tabular mt-0.5 ${accentMoney}`}>
-                ¥ {monthEarned.toFixed(2)}
+              <div
+                className={`text-sm font-semibold tabular mt-0.5 ${
+                  monthEarned < -0.004 ? overtimeMoney : accentMoney
+                }`}
+              >
+                {formatSignedMoney(monthEarned)}
               </div>
               <div className={`text-[10.5px] ${subText}`}>
                 {activeDays}天 · ≈ {coffeeCount}杯咖啡
@@ -396,7 +427,15 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 >
                   <span className="text-[11px] font-medium">{cell.day}</span>
                   <span className="text-[9.5px] opacity-85 tabular mt-0.5">
-                    {earned >= 0.5 ? `¥${Math.round(earned)}` : earned > 0 ? '·' : ''}
+                    {earned <= -0.5
+                      ? `-¥${Math.round(Math.abs(earned))}`
+                      : earned < -0.004
+                        ? '·'
+                        : earned >= 0.5
+                          ? `¥${Math.round(earned)}`
+                          : earned > 0.004
+                            ? '·'
+                            : ''}
                   </span>
                 </button>
               );
@@ -406,9 +445,9 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
           {/* Selected Day Header */}
           <div className={`flex items-center justify-between pt-2.5 mt-2.5 pb-1.5 border-t border-dashed ${divider} text-xs shrink-0 px-0.5`}>
             <span className="font-semibold">{selectedLabel}</span>
-            <span className={`tabular text-[11px] ${subText}`}>
+            <span className={`tabular text-[11px] ${selectedDayInfo.earned < -0.004 ? overtimeMoney : subText}`}>
               {selectedDayInfo.durationSec > 0
-                ? `${formatDuration(selectedDayInfo.durationSec)} · ¥${selectedDayInfo.earned.toFixed(2)}`
+                ? `${formatDuration(selectedDayInfo.durationSec)} · ${formatSignedMoney(selectedDayInfo.earned)}`
                 : '今天很安静'}
             </span>
           </div>
@@ -418,21 +457,31 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             {isSelectedToday && state.activeSession && (
               <div
                 className={`flex items-center justify-between px-2.5 py-2 rounded-[14px] ${
-                  isDark
-                    ? 'bg-[#4f3625] border border-[#e68846]/40'
-                    : 'bg-[#fdecd8] border border-[#f0c093]'
+                  isOvertimeActive
+                    ? isDark
+                      ? 'bg-[#4b2d35] border border-[#d65d72]/45'
+                      : 'bg-[#fbe4e8] border border-[#ebaeb8]'
+                    : isDark
+                      ? 'bg-[#4f3625] border border-[#e68846]/40'
+                      : 'bg-[#fdecd8] border border-[#f0c093]'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full bg-[#e68443] animate-pulse shrink-0" />
+                  <span
+                    className={`w-2 h-2 rounded-full animate-pulse shrink-0 ${
+                      isOvertimeActive ? 'bg-[#d65d72]' : 'bg-[#e68443]'
+                    }`}
+                  />
                   <span className="font-medium truncate">{state.activeSession.tag}</span>
                   <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatDuration(activeSec)}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className={`font-semibold tabular ${accentMoney}`}>+¥{activeEarned.toFixed(2)}</span>
+                  <span className={`font-semibold tabular ${isOvertimeActive ? overtimeMoney : accentMoney}`}>
+                    {formatSignedMoney(activeEarned, true)}
+                  </span>
                   <button
                     type="button"
-                    aria-label="暂停摸鱼"
+                    aria-label={isOvertimeActive ? '停止加班' : '暂停摸鱼'}
                     onClick={onToggleFishing}
                     className={`p-1 rounded-full transition cursor-pointer ${chipBg}`}
                   >
@@ -442,35 +491,46 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               </div>
             )}
 
-            {selectedSessions.map((s) => (
-              <div
-                key={s.id}
-                className={`group flex items-center justify-between px-2.5 py-1.5 rounded-[13px] ${wellClass}`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatTimeHM(s.start)}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10.5px] truncate ${
-                      isDark ? 'bg-[#3e332c] text-[#ebd8c3]' : 'bg-[#fffaf2] text-[#6d5441]'
-                    }`}
-                  >
-                    {s.tag}
-                  </span>
-                  <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatDuration(s.durationSec)}</span>
+            {selectedSessions.map((s) => {
+              const isOt = getSessionKind(s) === 'overtime';
+              return (
+                <div
+                  key={s.id}
+                  className={`group flex items-center justify-between px-2.5 py-1.5 rounded-[13px] ${wellClass}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatTimeHM(s.start)}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10.5px] truncate ${
+                        isOt
+                          ? isDark
+                            ? 'bg-[#54303a] text-[#f4b3be]'
+                            : 'bg-[#fae2e6] text-[#a33b4f]'
+                          : isDark
+                            ? 'bg-[#3e332c] text-[#ebd8c3]'
+                            : 'bg-[#fffaf2] text-[#6d5441]'
+                      }`}
+                    >
+                      {s.tag}
+                    </span>
+                    <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatDuration(s.durationSec)}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className={`font-semibold tabular ${isOt ? overtimeMoney : ''}`}>
+                      {formatSignedMoney(s.earned, true)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="删除"
+                      onClick={() => deleteSession(s.id)}
+                      className={`opacity-0 group-hover:opacity-100 p-1 rounded-full transition cursor-pointer hover:text-rose-500 ${subText}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="font-semibold tabular">+¥{s.earned.toFixed(2)}</span>
-                  <button
-                    type="button"
-                    aria-label="删除"
-                    onClick={() => deleteSession(s.id)}
-                    className={`opacity-0 group-hover:opacity-100 p-1 rounded-full transition cursor-pointer hover:text-rose-500 ${subText}`}
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
 
             {selectedSessions.length === 0 && !(isSelectedToday && state.activeSession) && (
               <div className={`h-full flex flex-col items-center justify-center gap-2 py-3 ${subText}`}>
@@ -484,7 +544,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                     className={`px-3.5 py-1.5 rounded-full text-xs flex items-center gap-1.5 transition cursor-pointer ${activeChip}`}
                   >
                     <Play className="w-3 h-3" />
-                    <span>开始摸鱼</span>
+                    <span>{isNowOvertimeHour ? '开始加班' : '开始摸鱼'}</span>
                   </button>
                 )}
               </div>
@@ -668,14 +728,78 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               </label>
             </div>
 
-            <div className={`flex items-center justify-between px-3 py-1.5 rounded-[12px] ${wellClass}`}>
-              <span className={`text-[11px] ${subText}`}>下班时间</span>
-              <input
-                type="time"
-                value={state.settings.offWorkTime || '18:00'}
-                onChange={(e) => updateSettings({ offWorkTime: e.target.value || '18:00' })}
-                className={`px-2 py-0.5 rounded-[8px] border outline-none text-[11.5px] tabular ${inputBg}`}
-              />
+            {/* Minimal Work & Optional Break Schedule (supports day & overnight shifts cleanly!) */}
+            <div className="space-y-1.5 pt-0.5">
+              <div className={`flex items-center justify-between px-2.5 py-1.5 rounded-[12px] ${wellClass}`}>
+                <span className={`text-[11px] font-medium shrink-0 ${subText}`}>上班</span>
+                <div className="flex items-center gap-1.5">
+                  <TimePickerPill
+                    ariaLabel="上班开始时间"
+                    value={workStartTime}
+                    onChange={(v) => updateSettings({ workStartTime: v })}
+                    isDark={isDark}
+                    popoverAlign="center"
+                  />
+                  <span className={`text-[11px] ${subText}`}>~</span>
+                  <TimePickerPill
+                    ariaLabel="下班结束时间"
+                    value={workEndTime}
+                    onChange={(v) => updateSettings({ workEndTime: v, offWorkTime: v })}
+                    isDark={isDark}
+                    popoverAlign="right"
+                  />
+                  {isNightShift && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${
+                        isDark ? 'bg-[#3c354c] text-[#cbc2eb]' : 'bg-[#ece8f8] text-[#5e528c]'
+                      }`}
+                    >
+                      次日
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className={`flex items-center justify-between px-2.5 py-1.5 rounded-[12px] ${wellClass}`}>
+                <span className={`text-[11px] font-medium shrink-0 ${subText}`}>午休</span>
+                {lunchEnabled ? (
+                  <div className="flex items-center gap-1.5">
+                    <TimePickerPill
+                      ariaLabel="午休开始时间"
+                      value={lunchStartTime}
+                      onChange={(v) => updateSettings({ lunchStartTime: v })}
+                      isDark={isDark}
+                      popoverAlign="center"
+                    />
+                    <span className={`text-[11px] ${subText}`}>~</span>
+                    <TimePickerPill
+                      ariaLabel="午休结束时间"
+                      value={lunchEndTime}
+                      onChange={(v) => updateSettings({ lunchEndTime: v })}
+                      isDark={isDark}
+                      popoverAlign="right"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => updateSettings({ lunchEnabled: false })}
+                      className={`text-[10.5px] px-1.5 py-0.5 rounded-full cursor-pointer transition shrink-0 ${chipBg}`}
+                    >
+                      无
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[11px] ${subText}`}>不设午休</span>
+                    <button
+                      type="button"
+                      onClick={() => updateSettings({ lunchEnabled: true })}
+                      className={`text-[10.5px] px-2 py-0.5 rounded-full cursor-pointer transition shrink-0 ${activeChip}`}
+                    >
+                      添加
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

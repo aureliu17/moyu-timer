@@ -13,17 +13,18 @@ import {
   getHarvestFishCount,
   stepAutonomousDirector,
   triggerSpecialEvent,
+  type PetMode,
   type SpecialEventMood,
 } from '../petBehaviors';
 
 export { getHarvestFishCount };
-export type { SpecialEventMood };
+export type { PetMode, SpecialEventMood };
 
 export type PetHitTestFn = (clientX: number, clientY: number) => boolean;
 export type PetTriggerEventFn = (mood: SpecialEventMood, duration?: number) => void;
 
 interface MoyuPetSceneProps {
-  isFishing: boolean;
+  petMode: PetMode;
   skin: CatSkinId;
   harvestCount: number;
   lightingMode: LightingMode;
@@ -74,6 +75,7 @@ interface RigRefs {
   fishOrbit?: THREE.Object3D;
   fishTail?: THREE.Object3D;
   fishBodyMat?: THREE.MeshPhysicalMaterial;
+  waterMat?: THREE.MeshPhysicalMaterial;
   extraFish: ExtraFishRig[];
   catEyeMats: THREE.MeshPhysicalMaterial[];
   catLashMats: THREE.MeshStandardMaterial[];
@@ -88,6 +90,12 @@ const AO_TEX_URL = './models/cat_ao.png';
 const SRC_CREAM = new THREE.Color('#FFF5E6');
 const SRC_APRICOT = new THREE.Color('#F29A4E');
 const SRC_BLUSH = new THREE.Color('#F7948B');
+const WATER_BASE_COLOR = new THREE.Color('#42dce8');
+const WATER_BASE_EMISSIVE = new THREE.Color('#2ec9db');
+const WATER_OVERTIME_COLOR = new THREE.Color('#5a7db6');
+const WATER_OVERTIME_EMISSIVE = new THREE.Color('#3b5a96');
+const OVERTIME_LIGHT_COLOR = new THREE.Color('#6f8ed8');
+const OVERTIME_FISH_EMISSIVE = new THREE.Color('#6b85c6');
 
 function createSoftShadowTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -166,7 +174,7 @@ function isCatPartName(name: string): boolean {
 }
 
 function MoyuDioramaModel({
-  isFishing,
+  petMode,
   skin,
   harvestCount,
   lightingMode,
@@ -184,10 +192,13 @@ function MoyuDioramaModel({
   const groupRef = useRef<THREE.Group>(null);
   const fishLightRef = useRef<THREE.PointLight>(null);
 
-  // Interactive reaction timers (strictly damped, zero double-resets!)
-  const blendRef = useRef(isFishing ? 1 : 0);
-  const prevFishingRef = useRef(isFishing);
-  const togglePerkRef = useRef(0); // gentle single perk on fishing toggle (head only, never distorts glass bowl!)
+  // Smooth 3-mode blends (idle / slacking / overtime) & interactive impulses
+  const fishBlendRef = useRef(petMode === 'slacking' ? 1 : 0);
+  const overtimeBlendRef = useRef(petMode === 'overtime' ? 1 : 0);
+  const prevModeRef = useRef<PetMode>(petMode);
+  const paletteFishLightRef = useRef(new THREE.Color('#ff8a54'));
+  const paletteFishEmissiveRef = useRef(new THREE.Color('#ff6036'));
+  const togglePerkRef = useRef(0); // gentle single perk on mode toggle (head only, never distorts glass bowl!)
   const pokeBoostRef = useRef(0); // 1 -> 0 bursts fish speed, ripples & bubbles
   const petHappyRef = useRef(0); // 1 -> 0 happy head-pet reaction!
   const strokeRef = useRef({ lastX: 0, accum: 0, cooldown: 0 });
@@ -285,9 +296,9 @@ function MoyuDioramaModel({
         });
         child.renderOrder = 4;
       } else if (child.name === 'Water_Volume' || matName.includes('Aqua_Water')) {
-        child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#42dce8'),
-          emissive: new THREE.Color('#2ec9db'),
+        const waterMat = new THREE.MeshPhysicalMaterial({
+          color: WATER_BASE_COLOR.clone(),
+          emissive: WATER_BASE_EMISSIVE.clone(),
           emissiveIntensity: 0.15,
           transparent: true,
           opacity: 0.26,
@@ -299,6 +310,8 @@ function MoyuDioramaModel({
           depthWrite: false,
           side: THREE.FrontSide,
         });
+        child.material = waterMat;
+        refs.waterMat = waterMat;
         child.renderOrder = 2;
       } else if (child.name.startsWith('Water_Ripple_') || matName.includes('Water_Ripple')) {
         child.material = new THREE.MeshStandardMaterial({
@@ -417,7 +430,7 @@ function MoyuDioramaModel({
       }
     });
 
-    // Create 2 Harvest Companion Fish (smoothly swimming out when daily earnings pass ¥5 and ¥15!)
+    // Create 2 Harvest Companion Fish (smoothly swimming out at 20m / 45m net slacking, and quietly receding on overtime!)
     if (primaryFishRoot) {
       const specs = [
         {
@@ -555,11 +568,14 @@ function MoyuDioramaModel({
     const lashCol = new THREE.Color(palette.lash);
     rig.catLashMats.forEach((m) => m.color.copy(lashCol));
 
+    paletteFishEmissiveRef.current.set(palette.fishEmissive);
+    paletteFishLightRef.current.set(palette.fishLight);
+
     if (rig.fishBodyMat) {
-      rig.fishBodyMat.emissive.set(palette.fishEmissive);
+      rig.fishBodyMat.emissive.copy(paletteFishEmissiveRef.current);
     }
     if (fishLightRef.current) {
-      fishLightRef.current.color.set(palette.fishLight);
+      fishLightRef.current.color.copy(paletteFishLightRef.current);
     }
   }, [skin, rig]);
 
@@ -634,22 +650,35 @@ function MoyuDioramaModel({
     };
   }, [triggerEventRef]);
 
-  // Trigger one silky head perk and softly fade out any active autonomous mood when isFishing changes
+  // Trigger one silky head transition impulse and softly fade out any active autonomous mood when petMode changes
   useEffect(() => {
-    if (prevFishingRef.current !== isFishing) {
-      prevFishingRef.current = isFishing;
+    if (prevModeRef.current !== petMode) {
+      prevModeRef.current = petMode;
       togglePerkRef.current = 1.0;
       cancelActiveMood(autoRef.current);
     }
-  }, [isFishing]);
+  }, [petMode]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const t = state.clock.getElapsedTime();
 
-    const targetBlend = isFishing ? 1 : 0;
-    blendRef.current = THREE.MathUtils.damp(blendRef.current, targetBlend, 4.2, dt);
-    const b = blendRef.current;
+    fishBlendRef.current = THREE.MathUtils.damp(fishBlendRef.current, petMode === 'slacking' ? 1 : 0, 4.2, dt);
+    overtimeBlendRef.current = THREE.MathUtils.damp(
+      overtimeBlendRef.current,
+      petMode === 'overtime' ? 1 : 0,
+      3.8,
+      dt,
+    );
+
+    // Normalized barycentric weights across Idle / Slacking / Overtime (wIdle + wFish + wOt === 1, zero overshoot!)
+    const rawFish = fishBlendRef.current;
+    const rawOt = overtimeBlendRef.current;
+    const sum = rawFish + rawOt;
+    const invSum = sum > 1 ? 1 / sum : 1;
+    const wFish = rawFish * invSum;
+    const wOt = rawOt * invSum;
+    const wIdle = Math.max(0, 1 - wFish - wOt);
 
     // Smoothly decay interactive impulses
     if (togglePerkRef.current > 0.001) togglePerkRef.current = THREE.MathUtils.damp(togglePerkRef.current, 0, 5.5, dt);
@@ -673,12 +702,12 @@ function MoyuDioramaModel({
       cm.isAfternoonSlump = mins >= 14 * 60 + 45 && mins <= 15 * 60 + 45;
     }
 
-    // Step modular Autonomous Pet Behavior & Spontaneous Event Director
+    // Step modular Autonomous Pet Behavior Director (3 distinct libraries: Sleep / Fishing / Overtime)
     const auto = autoRef.current;
     const autoEnv = stepAutonomousDirector(
       auto,
       {
-        isFishing,
+        mode: petMode,
         stateMinutes: stateMinutesRef?.current ?? 0,
         isFridayAfternoon: cm.isFridayAfternoon,
         isAfternoonSlump: cm.isAfternoonSlump,
@@ -689,19 +718,20 @@ function MoyuDioramaModel({
     // Advance Continuous Integrated Phases (0% frequency-modulation spasm!)
     const ph = phasesRef.current;
     const basePawRx =
-      -0.04 + Math.sin(ph.paw) * (auto.mood === 'fish_double_splash' ? THREE.MathUtils.lerp(0.14, 0.20, autoEnv) : 0.14);
+      -0.04 + Math.sin(ph.paw) * (auto.mood === 'fish_double_splash' ? THREE.MathUtils.lerp(0.14, 0.21, autoEnv) : 0.14);
     const moodPose = evaluateBehaviorOffsets(auto, autoEnv, t, basePawRx);
-    const swimEnergy = Math.max(b, poke, moodPose.fishSpeedBoost);
+    const swimEnergy = Math.max(wFish, poke, moodPose.fishSpeedBoost);
     const fishZoom = Math.max(poke, moodPose.fishSpeedBoost);
+    const otSlow = 1 - wOt * 0.58;
 
-    ph.spine += dt * THREE.MathUtils.lerp(1.55, 2.35, b);
+    ph.spine += dt * (1.55 * wIdle + 2.35 * wFish + 1.05 * wOt);
     ph.paw += dt * moodPose.pawFreq;
-    ph.tail += dt * THREE.MathUtils.lerp(1.25, 2.65, Math.max(b, moodPose.forceWake));
-    ph.fishTail += dt * (THREE.MathUtils.lerp(2.4, 7.0, swimEnergy) + fishZoom * 6.0);
-    ph.extraTail += dt * (6.2 + fishZoom * 5.2);
+    ph.tail += dt * (1.25 * wIdle + 2.65 * Math.max(wFish, moodPose.forceWake) + 0.72 * wOt);
+    ph.fishTail += dt * (THREE.MathUtils.lerp(2.4, 7.0, swimEnergy) * otSlow + fishZoom * 6.0);
+    ph.extraTail += dt * (6.2 * otSlow + fishZoom * 5.2);
     const rippleRate = 0.85 + poke * 0.95 + moodPose.rippleRateBoost;
     ph.ripple = (ph.ripple + dt * rippleRate) % 1;
-    ph.bubble = (ph.bubble + dt * (0.36 + Math.max(poke, moodPose.bubbleBoost) * 0.52)) % 1;
+    ph.bubble = (ph.bubble + dt * (0.36 * otSlow + Math.max(poke, moodPose.bubbleBoost) * 0.52)) % 1;
 
     // Smooth cursor tracking (drives ONLY the decoupled cat head, never swings the bowl or body!)
     pointerSmoothRef.current.x = THREE.MathUtils.damp(pointerSmoothRef.current.x, state.pointer.x, 4.0, dt);
@@ -710,7 +740,7 @@ function MoyuDioramaModel({
     const py = pointerSmoothRef.current.y;
 
     if (groupRef.current) {
-      groupRef.current.position.y = Math.sin(t * 1.35) * 0.006;
+      groupRef.current.position.y = Math.sin(t * 1.35) * (0.006 * (1 - wOt * 0.55));
     }
 
     // Periodic natural blinking while awake
@@ -727,9 +757,9 @@ function MoyuDioramaModel({
 
     const happySquint = Math.max(pet, moodPose.happySquint);
 
-    // 1. Eyes Awake <-> Eyes Sleep smooth transition (forceWake gently opens eyes for special events!)
+    // 1. Eyes Awake <-> Eyes Sleep smooth transition (forceWake opens eyes for peek/glare/cheer/frenzy!)
     if (rig.eyesAwake && rig.eyesSleep) {
-      const effectiveAwake = Math.max(b, moodPose.forceWake) * (1 - happySquint * 0.92);
+      const effectiveAwake = Math.max(wFish, moodPose.forceWake) * (1 - happySquint * 0.92);
       const awakeS = THREE.MathUtils.smoothstep(effectiveAwake, 0.35, 0.72);
       const sleepS = 1 - THREE.MathUtils.smoothstep(effectiveAwake, 0.28, 0.65);
       rig.eyesAwake.visible = awakeS > 0.01;
@@ -738,11 +768,14 @@ function MoyuDioramaModel({
       rig.eyesSleep.scale.set(sleepS, sleepS, sleepS);
     }
 
-    // 2. Skeletal Spine: calm gentle breathing + autonomous stretch
-    const spineRx = Math.sin(ph.spine) * THREE.MathUtils.lerp(0.022, 0.012, b) + moodPose.spineRx;
+    // 2. Skeletal Spine: calm sleep breathing / lively slacking / weary slumped overtime
+    const spineIdle = Math.sin(ph.spine) * 0.022;
+    const spineFish = Math.sin(ph.spine) * 0.012;
+    const spineOt = 0.062 + Math.sin(ph.spine) * 0.015;
+    const spineRx = spineIdle * wIdle + spineFish * wFish + spineOt * wOt + moodPose.spineRx;
     applyCatSpaceRotation(rig.boneSpine, spineRx, 0, 0);
 
-    // 3. Skeletal Head (100% decoupled neck joint -> silky independent head motion!)
+    // 3. Skeletal Head (100% decoupled neck joint -> 3 unmistakably distinct head silhouettes!)
     const sleepHeadRx = 0.14 + Math.sin(ph.spine) * 0.022 + moodPose.sleepHeadRx;
     const sleepHeadRy = -0.04 + moodPose.sleepHeadRy;
     const sleepHeadRz = -0.14 + moodPose.sleepHeadRz;
@@ -751,58 +784,72 @@ function MoyuDioramaModel({
     const fishHeadRy = Math.cos(t * 1.25) * 0.045 + px * 0.22 + moodPose.fishHeadRy;
     const fishHeadRz = Math.sin(t * 1.25) * 0.022 + moodPose.fishHeadRz;
 
-    const perkHeadRx = -Math.sin(perk * Math.PI) * (isFishing ? 0.09 : -0.06);
+    // Exhausted Overtime Pose: visibly drooped forward & tilted the opposite way (+0.17 vs sleep -0.14)
+    const otHeadRx = 0.27 + Math.sin(ph.spine) * 0.016 + moodPose.overtimeHeadRx;
+    const otHeadRy = 0.03 + px * 0.05 + moodPose.overtimeHeadRy;
+    const otHeadRz = 0.17 + moodPose.overtimeHeadRz;
+
+    const perkDir = petMode === 'slacking' ? -0.09 : petMode === 'overtime' ? 0.11 : 0.06;
+    const perkHeadRx = Math.sin(perk * Math.PI) * perkDir;
     const petHeadRx = -pet * 0.07;
     const petHeadRz = Math.sin(t * 7.5) * 0.10 * pet;
 
     applyCatSpaceRotation(
       rig.boneHead,
-      THREE.MathUtils.lerp(sleepHeadRx, fishHeadRx, b) + perkHeadRx + petHeadRx,
-      THREE.MathUtils.lerp(sleepHeadRy, fishHeadRy, b),
-      THREE.MathUtils.lerp(sleepHeadRz, fishHeadRz, b) + petHeadRz,
+      sleepHeadRx * wIdle + fishHeadRx * wFish + otHeadRx * wOt + perkHeadRx + petHeadRx,
+      sleepHeadRy * wIdle + fishHeadRy * wFish + otHeadRy * wOt,
+      sleepHeadRz * wIdle + fishHeadRz * wFish + otHeadRz * wOt + petHeadRz,
     );
 
-    // 4. Skeletal Fishing Paw (continuous phase -> zero splash glitch!)
+    // 4. Skeletal Fishing Paw (rested in sleep, dipping in slacking, limp drooping in overtime!)
     const sleepPawRx = 0.10 + Math.sin(ph.spine) * 0.018 + moodPose.sleepPawRx;
     const fishPawRx = moodPose.fishPawRx;
     const fishPawRz = Math.cos(ph.paw * 0.5) * 0.04 + moodPose.fishPawRz;
+    const otPawRx = 0.20 + Math.sin(ph.spine) * 0.01 + moodPose.overtimePawRx;
 
     applyCatSpaceRotation(
       rig.bonePawR,
-      THREE.MathUtils.lerp(sleepPawRx, fishPawRx, b),
+      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt,
       0,
-      THREE.MathUtils.lerp(0, fishPawRz, b),
+      fishPawRz * wFish,
     );
 
-    // 5. Two-bone Fluid S-Curve Tail Swish (continuous phase!)
+    // 5. Two-bone Fluid S-Curve Tail Swish (sluggish heavy droop in overtime!)
     const t1Sleep = Math.sin(ph.tail) * 0.035 + moodPose.tailSleepOffset;
     const tailAmp = 1 + moodPose.tailAmpBoost + pet * 0.55;
     const t1Fish = Math.sin(ph.tail) * 0.15 * tailAmp;
     const t2Fish = Math.sin(ph.tail - 0.85) * 0.20 * tailAmp;
+    const t1Ot = 0.12 + Math.sin(ph.tail) * 0.02 + moodPose.tailOvertimeOffset;
+    const t2Ot = 0.14 + Math.sin(ph.tail - 0.6) * 0.025 + moodPose.tailOvertimeOffset * 0.85;
 
     applyCatSpaceRotation(
       rig.boneTail1,
-      THREE.MathUtils.lerp(t1Sleep, t1Fish, b),
+      t1Sleep * wIdle + t1Fish * wFish + t1Ot * wOt,
       0,
-      THREE.MathUtils.lerp(0.01, Math.cos(ph.tail * 0.5) * 0.07 * tailAmp, b),
+      0.01 * wIdle + Math.cos(ph.tail * 0.5) * 0.07 * tailAmp * wFish - 0.02 * wOt,
     );
     applyCatSpaceRotation(
       rig.boneTail2,
-      THREE.MathUtils.lerp(t1Sleep * 0.9, t2Fish, b),
+      t1Sleep * 0.9 * wIdle + t2Fish * wFish + t2Ot * wOt,
       0,
-      THREE.MathUtils.lerp(0, Math.cos(ph.tail * 0.5 - 0.7) * 0.09 * tailAmp, b),
+      Math.cos(ph.tail * 0.5 - 0.7) * 0.09 * tailAmp * wFish,
     );
 
-    // 6. Primary Sculpted Coral Fish Swimming (shortest-arc damping -> zero 360-wrap snap!)
+    // 6. Primary Sculpted Coral Fish Swimming (sluggish & low in overtime, lively in slacking!)
     if (rig.fishOrbit) {
       const ySleep = baseFishYRef.current + Math.sin(t * 1.4) * 0.014;
       const yFish = baseFishYRef.current + 0.008 + Math.sin(t * 2.4) * 0.024;
-      rig.fishOrbit.position.y = THREE.MathUtils.lerp(ySleep, yFish, swimEnergy);
+      const yOt = baseFishYRef.current - 0.034 + Math.sin(t * 0.85) * 0.008;
+      const baseY = ySleep * wIdle + yFish * wFish + yOt * wOt;
+      rig.fishOrbit.position.y = THREE.MathUtils.lerp(baseY, yFish, Math.max(poke, moodPose.fishSpeedBoost));
 
       if (fishZoom > 0.04) {
         fishYawRef.current += dt * (2.0 + fishZoom * 4.8);
       } else {
-        const targetYaw = THREE.MathUtils.lerp(Math.sin(t * 0.85) * 0.10, Math.sin(t * 1.35) * 0.44, b);
+        const targetYaw =
+          Math.sin(t * 0.85) * 0.10 * wIdle +
+          Math.sin(t * 1.35) * 0.44 * wFish +
+          Math.sin(t * 0.45) * 0.05 * wOt;
         const diff = Math.atan2(Math.sin(targetYaw - fishYawRef.current), Math.cos(targetYaw - fishYawRef.current));
         fishYawRef.current += diff * (1 - Math.exp(-2.6 * dt));
       }
@@ -810,17 +857,28 @@ function MoyuDioramaModel({
     }
 
     if (rig.fishTail) {
-      const wagAmp = THREE.MathUtils.lerp(0.12, 0.34, swimEnergy) + fishZoom * 0.14;
+      const wagAmp = (0.12 * wIdle + 0.34 * swimEnergy + 0.06 * wOt) + fishZoom * 0.14;
       rig.fishTail.rotation.y = Math.sin(ph.fishTail) * wagAmp;
     }
 
     if (rig.fishBodyMat) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+      rig.fishBodyMat.emissive.copy(paletteFishEmissiveRef.current).lerp(OVERTIME_FISH_EMISSIVE, wOt * 0.65);
       rig.fishBodyMat.emissiveIntensity =
-        THREE.MathUtils.lerp(0.28, 0.56 + pulse * 0.16, b) + Math.max(poke, moodPose.lightGlowBoost) * 0.34;
+        0.28 * wIdle +
+        (0.56 + pulse * 0.16) * wFish +
+        0.16 * wOt +
+        Math.max(poke, moodPose.lightGlowBoost) * 0.34;
     }
 
-    // 7. Harvest Tank Companion Fish (#2 at >= ¥5, #3 at >= ¥15!)
+    // Subtle aquarium water tint shift toward moody cool twilight-blue during overtime
+    if (rig.waterMat) {
+      rig.waterMat.color.copy(WATER_BASE_COLOR).lerp(WATER_OVERTIME_COLOR, wOt * 0.82);
+      rig.waterMat.emissive.copy(WATER_BASE_EMISSIVE).lerp(WATER_OVERTIME_EMISSIVE, wOt * 0.85);
+      rig.waterMat.emissiveIntensity = 0.15 * (1 - wOt * 0.45);
+    }
+
+    // 7. Harvest Tank Companion Fish (#2 at 20m, #3 at 45m net slacking; silently shrink on overtime deduction!)
     rig.extraFish.forEach((ef, idx) => {
       const unlocked = harvestCount >= idx + 2;
       const targetS = unlocked ? ef.baseScale : 0.001;
@@ -830,26 +888,29 @@ function MoyuDioramaModel({
       ef.root.scale.setScalar(s);
 
       if (ef.root.visible) {
-        const speedMult = THREE.MathUtils.lerp(0.45, 1.0, b) + fishZoom * 2.2;
+        const speedMult = (0.45 * wIdle + 1.0 * wFish + 0.24 * wOt) + fishZoom * 2.2;
         ef.orbit.rotation.y += dt * ef.orbitSpeed * ef.direction * speedMult;
-        ef.orbit.position.y = ef.baseY + Math.sin(t * 2.0 + ef.phaseOffset) * 0.02;
+        ef.orbit.position.y = ef.baseY - 0.02 * wOt + Math.sin(t * 2.0 + ef.phaseOffset) * (0.02 * (1 - wOt * 0.5));
         if (ef.tail) {
-          ef.tail.rotation.y = Math.sin(ph.extraTail + ef.phaseOffset) * 0.32;
+          ef.tail.rotation.y = Math.sin(ph.extraTail + ef.phaseOffset) * (0.32 * (1 - wOt * 0.55));
         }
         if (ef.mat) {
           ef.mat.emissiveIntensity =
-            THREE.MathUtils.lerp(0.24, 0.52, b) + Math.max(poke, moodPose.lightGlowBoost) * 0.3;
+            0.24 * wIdle + 0.52 * wFish + 0.15 * wOt + Math.max(poke, moodPose.lightGlowBoost) * 0.3;
         }
       }
     });
 
-    // Warm internal aquarium light (gently amplifies into a cozy night-lamp & glows during milestones!)
+    // Warm internal aquarium light (dims & cools to muted indigo-blue in overtime!)
     if (fishLightRef.current) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
-      const harvestBoost = (harvestCount - 1) * 0.45;
+      const harvestBoost = (harvestCount - 1) * 0.45 * (1 - wOt * 0.5);
       const glowMult = LIGHT_PRESETS[getTimeBand(lightingMode)].fishGlowMult;
+      fishLightRef.current.color.copy(paletteFishLightRef.current).lerp(OVERTIME_LIGHT_COLOR, wOt);
       fishLightRef.current.intensity =
-        (THREE.MathUtils.lerp(0.85, 2.75 + pulse * 0.55, b) +
+        (0.85 * wIdle +
+          (2.75 + pulse * 0.55) * wFish +
+          0.56 * wOt +
           harvestBoost +
           poke * 1.3 +
           moodPose.lightGlowBoost * 1.8) *
@@ -857,7 +918,7 @@ function MoyuDioramaModel({
     }
 
     // 8. Concentric Water Ripples (continuous integrated phase!)
-    const ripplePower = Math.max(b, poke, moodPose.ripplePower);
+    const ripplePower = Math.max(wFish, poke, moodPose.ripplePower);
     rig.ripples.forEach((rip, idx) => {
       const phase = (ph.ripple + idx * 0.33) % 1;
       const activeScale = 0.45 + phase * (0.92 + Math.max(poke, moodPose.ripplePower * 0.5) * 0.32);
@@ -870,7 +931,7 @@ function MoyuDioramaModel({
     });
 
     // 9. Rising Luminous Bubbles (continuous integrated phase!)
-    const bubblePower = Math.max(b, poke, moodPose.bubbleBoost);
+    const bubblePower = Math.max(wFish, poke, moodPose.bubbleBoost);
     rig.bubbles.forEach(({ obj, basePos }, idx) => {
       const cycle = (ph.bubble + idx * 0.17) % 1;
       const sleepY = basePos.y + Math.sin(t * 1.4 + idx) * 0.01;
@@ -881,7 +942,7 @@ function MoyuDioramaModel({
         basePos.z,
       );
       const bubbleScale = THREE.MathUtils.lerp(
-        0.35,
+        0.35 * (1 - wOt * 0.45),
         Math.sin(cycle * Math.PI) * (1.05 + Math.max(poke, moodPose.bubbleBoost) * 0.32),
         bubblePower,
       );

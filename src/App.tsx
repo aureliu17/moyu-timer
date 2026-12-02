@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppState } from './types';
-import { DEFAULT_STATE, loadInitialState, saveAppState, startOrStopSlacking } from './store';
+import {
+  DEFAULT_STATE,
+  loadInitialState,
+  saveAppState,
+  settleIfCrossedWorkBoundary,
+  startOrStopSlacking,
+} from './store';
 import { PetWidget } from './components/PetWidget';
 import { CalendarLedgerCard } from './components/CalendarLedgerCard';
 import { playStartFishingSound, playStopFishingSound } from './sound';
@@ -53,10 +59,22 @@ export function App() {
     };
   }, [mode]);
 
-  // Live 100ms ticker while slacking, slow 15s date-rollover check while idle
+  // Live 100ms ticker while active (also enforces lunch/off-work auto-settle in web & desktop modes)
   useEffect(() => {
     const interval = state.activeSession ? 100 : 15000;
-    const id = window.setInterval(() => setNowMs(Date.now()), interval);
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      const curr = stateRef.current;
+      if (curr.activeSession) {
+        const settled = settleIfCrossedWorkBoundary(curr, now);
+        if (settled) {
+          stateRef.current = settled;
+          setState(settled);
+          void saveAppState(settled);
+        }
+      }
+    }, interval);
     return () => window.clearInterval(id);
   }, [state.activeSession]);
 
@@ -92,7 +110,10 @@ export function App() {
       return {
         ...prev,
         settings: { ...prev.settings, currentTag: nextTag },
-        activeSession: prev.activeSession ? { ...prev.activeSession, tag: nextTag } : null,
+        activeSession:
+          prev.activeSession && prev.activeSession.kind !== 'overtime'
+            ? { ...prev.activeSession, tag: nextTag }
+            : prev.activeSession,
       };
     });
   }, [commitState]);

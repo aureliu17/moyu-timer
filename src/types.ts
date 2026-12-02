@@ -2,6 +2,7 @@ export type SalaryMode = 'monthly' | 'daily' | 'hourly';
 export type ThemeMode = 'dark' | 'light';
 export type CatSkinId = 'apricot' | 'mist' | 'cow' | 'black' | 'peach' | 'matcha';
 export type LightingMode = 'auto' | 'sunlit';
+export type SessionKind = 'slacking' | 'overtime';
 
 export interface AppSettings {
   salaryMode: SalaryMode;
@@ -19,12 +20,18 @@ export interface AppSettings {
   alwaysOnTop: boolean;
   bossKey: string;
   coffeePrice: number;
-  offWorkTime: string; // e.g. "18:00" for clock-out celebration event
+  workStartTime: string; // e.g. "09:00"
+  workEndTime: string; // e.g. "18:00" (if < workStartTime, automatically treated as overnight night shift!)
+  lunchEnabled: boolean; // optional mid-shift break (can be turned off for night shifts / no-break schedules)
+  lunchStartTime: string; // e.g. "12:00"
+  lunchEndTime: string; // e.g. "13:30"
+  offWorkTime?: string; // legacy persisted field migrated into workEndTime
 }
 
 export interface ActiveSession {
   start: number; // Unix ms
   tag: string;
+  kind?: SessionKind;
 }
 
 export interface SlackingSession {
@@ -34,6 +41,7 @@ export interface SlackingSession {
   tag: string;
   durationSec: number;
   earned: number;
+  kind?: SessionKind;
 }
 
 export interface AppState {

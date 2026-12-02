@@ -1,4 +1,4 @@
-import type { AppSettings, AppState, SlackingSession } from './types';
+import type { AppSettings, AppState, SessionKind, SlackingSession } from './types';
 
 const LOCAL_STORAGE_KEY = 'moyu_timer_state_v1';
 
@@ -19,12 +19,88 @@ export const DEFAULT_STATE: AppState = {
     alwaysOnTop: true,
     bossKey: 'Alt+M',
     coffeePrice: 28,
-    offWorkTime: '18:00',
+    workStartTime: '09:00',
+    workEndTime: '18:00',
+    lunchEnabled: true,
+    lunchStartTime: '12:00',
+    lunchEndTime: '13:30',
   },
   activeSession: null,
   sessions: [],
   petPosition: null,
 };
+
+export function parseTimeHM(value: string | undefined): { hour: number; minute: number } | null {
+  if (!value || !value.includes(':')) return null;
+  const [hStr, mStr] = value.split(':');
+  const hour = Number(hStr);
+  const minute = Number(mStr);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return { hour, minute };
+}
+
+export function parseTimeToMinutes(value: string | undefined): number | null {
+  const hm = parseTimeHM(value);
+  return hm ? hm.hour * 60 + hm.minute : null;
+}
+
+/**
+ * Checks whether `minute` (0..1439) lies inside [startMin, endMin).
+ * Automatically handles midnight-crossing overnight ranges when startMin > endMin (e.g. 22:00 ~ 07:00)!
+ */
+export function isMinuteInRange(minute: number, startMin: number, endMin: number): boolean {
+  if (startMin === endMin) return false;
+  if (startMin < endMin) return minute >= startMin && minute < endMin;
+  return minute >= startMin || minute < endMin;
+}
+
+export function isOvernightRange(startTime: string | undefined, endTime: string | undefined): boolean {
+  const s = parseTimeToMinutes(startTime);
+  const e = parseTimeToMinutes(endTime);
+  return s !== null && e !== null && e < s;
+}
+
+/**
+ * Single unified rule:
+ * Returns true if `ts` is inside the configured working shift AND outside the optional break window.
+ * Supports day shifts, midnight-crossing night shifts, and optional/midnight-crossing breaks.
+ */
+export function isInWorkingWindow(ts: number, settings: AppSettings): boolean {
+  const ws = parseTimeToMinutes(settings.workStartTime || '09:00');
+  const we = parseTimeToMinutes(settings.workEndTime || settings.offWorkTime || '18:00');
+  if (ws === null || we === null || ws === we) return true;
+
+  const d = new Date(ts);
+  const nowMin = d.getHours() * 60 + d.getMinutes();
+
+  if (!isMinuteInRange(nowMin, ws, we)) return false;
+
+  if (settings.lunchEnabled !== false) {
+    const ls = parseTimeToMinutes(settings.lunchStartTime || '12:00');
+    const le = parseTimeToMinutes(settings.lunchEndTime || '13:30');
+    if (ls !== null && le !== null && ls !== le && isMinuteInRange(nowMin, ls, le)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Clicking the cat outside the working window (before shift, during lunch break, or after shift)
+ * consistently starts Overtime mode (-¥).
+ */
+export function isOvertimeNow(nowMs: number, settings: AppSettings): boolean {
+  return !isInWorkingWindow(nowMs, settings);
+}
+
+export function getSessionKind(session: { kind?: SessionKind; earned?: number } | null | undefined): SessionKind {
+  if (!session) return 'slacking';
+  if (session.kind === 'overtime') return 'overtime';
+  if (typeof session.earned === 'number' && session.earned < 0) return 'overtime';
+  return 'slacking';
+}
 
 export function getHourlyRate(settings: AppSettings): number {
   const amount = Math.max(0, Number(settings.salaryAmount) || 0);
@@ -62,17 +138,47 @@ export function formatDuration(sec: number): string {
   return `${r}s`;
 }
 
-export function computeActiveEarned(state: AppState, nowMs: number): { durationSec: number; earned: number } {
-  if (!state.activeSession) return { durationSec: 0, earned: 0 };
+export function formatSignedMoney(amount: number, showPlus = false): string {
+  const abs = Math.abs(amount).toFixed(2);
+  if (amount < -0.004) return `-¥${abs}`;
+  if (showPlus && amount > 0.004) return `+¥${abs}`;
+  return `¥${abs}`;
+}
+
+export function computeActiveEarned(
+  state: AppState,
+  nowMs: number,
+): { durationSec: number; earned: number; kind: SessionKind } {
+  if (!state.activeSession) return { durationSec: 0, earned: 0, kind: 'slacking' };
+  const kind = getSessionKind(state.activeSession);
   const durationSec = Math.max(0, (nowMs - state.activeSession.start) / 1000);
-  const earned = durationSec * getPerSecondRate(state.settings);
-  return { durationSec, earned };
+  const gross = durationSec * getPerSecondRate(state.settings);
+  const earned = kind === 'overtime' ? -gross : gross;
+  return { durationSec, earned, kind };
 }
 
 export function getSessionsForDate(sessions: SlackingSession[], dateKey: string): SlackingSession[] {
   return sessions
     .filter((s) => toDateKey(s.start) === dateKey)
     .sort((a, b) => b.start - a.start);
+}
+
+/**
+ * Net slacking seconds for today (slacking adds duration, overtime deducts duration!).
+ * Drives the fishbowl harvest count (20m -> 2nd fish, 45m -> 3rd fish).
+ */
+export function computeTodayNetSlackingSec(state: AppState, nowMs: number): number {
+  const todayKey = toDateKey(nowMs);
+  let net = 0;
+  for (const s of getSessionsForDate(state.sessions, todayKey)) {
+    const kind = getSessionKind(s);
+    net += kind === 'overtime' ? -s.durationSec : s.durationSec;
+  }
+  if (state.activeSession && toDateKey(state.activeSession.start) === todayKey) {
+    const { durationSec, kind } = computeActiveEarned(state, nowMs);
+    net += kind === 'overtime' ? -durationSec : durationSec;
+  }
+  return net;
 }
 
 export function getMonthTotals(
@@ -111,7 +217,7 @@ export function getMonthTotals(
 
   let activeDays = 0;
   for (const val of dayMap.values()) {
-    if (val.earned > 0 || val.durationSec > 0) activeDays++;
+    if (Math.abs(val.earned) > 0.001 || val.durationSec > 0) activeDays++;
   }
 
   return { dayMap, monthEarned, activeDays };
@@ -125,10 +231,17 @@ export async function loadInitialState(): Promise<AppState> {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const mergedSettings: AppSettings = {
+        ...DEFAULT_STATE.settings,
+        ...(parsed.settings || {}),
+      };
+      if (!parsed.settings?.workEndTime && parsed.settings?.offWorkTime) {
+        mergedSettings.workEndTime = parsed.settings.offWorkTime;
+      }
       return {
         ...DEFAULT_STATE,
         ...parsed,
-        settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+        settings: mergedSettings,
         sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       };
     }
@@ -150,29 +263,26 @@ export async function saveAppState(next: AppState): Promise<AppState> {
   return next;
 }
 
-export function startOrStopSlacking(state: AppState, nowMs = Date.now()): AppState {
-  if (!state.activeSession) {
-    return {
-      ...state,
-      activeSession: {
-        start: nowMs,
-        tag: state.settings.currentTag || state.settings.tags[0] || '放空',
-      },
-    };
-  }
-  const durationSec = Math.max(0, (nowMs - state.activeSession.start) / 1000);
-  const earned = durationSec * getPerSecondRate(state.settings);
-  // Ignore accidental < 1 second micro-clicks
+function finalizeActiveAt(state: AppState, endMs: number): AppState {
+  if (!state.activeSession) return state;
+  const active = state.activeSession;
+  const kind = getSessionKind(active);
+  const clampedEnd = Math.max(active.start, endMs);
+  const durationSec = Math.max(0, (clampedEnd - active.start) / 1000);
+  const gross = durationSec * getPerSecondRate(state.settings);
+  const earned = kind === 'overtime' ? -gross : gross;
+
   const nextSessions =
     durationSec >= 1
       ? [
           {
-            id: `${state.activeSession.start}-${Math.random().toString(36).slice(2, 7)}`,
-            start: state.activeSession.start,
-            end: nowMs,
-            tag: state.activeSession.tag,
+            id: `${active.start}-${Math.random().toString(36).slice(2, 7)}`,
+            start: active.start,
+            end: clampedEnd,
+            tag: active.tag,
             durationSec,
             earned,
+            kind,
           },
           ...state.sessions,
         ]
@@ -183,4 +293,63 @@ export function startOrStopSlacking(state: AppState, nowMs = Date.now()): AppSta
     activeSession: null,
     sessions: nextSessions,
   };
+}
+
+function nextOccurrenceAfter(refMs: number, targetMin: number): number {
+  const d = new Date(refMs);
+  const h = Math.floor(targetMin / 60);
+  const m = targetMin % 60;
+  const sameDay = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0, 0).getTime();
+  if (sameDay > refMs) return sameDay;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, m, 0, 0).getTime();
+}
+
+/**
+ * Returns the earliest upcoming working->non-working boundary timestamp after `startMs`
+ * (either optional lunchStartTime inside the shift, or workEndTime — works for overnight shifts too!).
+ */
+export function getNextWorkingBoundaryMs(startMs: number, settings: AppSettings): number | null {
+  const ws = parseTimeToMinutes(settings.workStartTime || '09:00');
+  const we = parseTimeToMinutes(settings.workEndTime || settings.offWorkTime || '18:00');
+  if (ws === null || we === null || ws === we) return null;
+
+  const candidates: number[] = [nextOccurrenceAfter(startMs, we)];
+
+  if (settings.lunchEnabled !== false) {
+    const ls = parseTimeToMinutes(settings.lunchStartTime || '12:00');
+    const le = parseTimeToMinutes(settings.lunchEndTime || '13:30');
+    if (ls !== null && le !== null && ls !== le && isMinuteInRange(ls, ws, we)) {
+      candidates.push(nextOccurrenceAfter(startMs, ls));
+    }
+  }
+
+  return Math.min(...candidates);
+}
+
+/**
+ * If an active slacking session was left running past lunchStartTime or workEndTime
+ * (including midnight-crossing night shifts), automatically cap & settle cleanly at that boundary.
+ */
+export function settleIfCrossedWorkBoundary(state: AppState, nowMs = Date.now()): AppState | null {
+  const active = state.activeSession;
+  if (!active || getSessionKind(active) === 'overtime') return null;
+
+  const boundaryMs = getNextWorkingBoundaryMs(active.start, state.settings);
+  if (boundaryMs === null || nowMs < boundaryMs) return null;
+  return finalizeActiveAt(state, boundaryMs);
+}
+
+export function startOrStopSlacking(state: AppState, nowMs = Date.now()): AppState {
+  if (!state.activeSession) {
+    const overtime = isOvertimeNow(nowMs, state.settings);
+    return {
+      ...state,
+      activeSession: {
+        start: nowMs,
+        tag: overtime ? '加班' : state.settings.currentTag || state.settings.tags[0] || '放空',
+        kind: overtime ? 'overtime' : 'slacking',
+      },
+    };
+  }
+  return finalizeActiveAt(state, nowMs);
 }

@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays, Eye, EyeOff, MoveDiagonal2, Pause, Play, Tag, Volume2, VolumeX } from 'lucide-react';
 import type { AppState } from '../types';
-import { computeActiveEarned, getSessionsForDate, toDateKey } from '../store';
+import {
+  computeActiveEarned,
+  computeTodayNetSlackingSec,
+  getSessionKind,
+  getSessionsForDate,
+  toDateKey,
+} from '../store';
 import {
   getHarvestFishCount,
   MoyuPetScene,
   type PetHitTestFn,
+  type PetMode,
   type PetTriggerEventFn,
 } from './MoyuPetScene';
-import { playCelebrateSound, playNewFishSound, playPetHeadSound, playPokeTankSound } from '../sound';
+import { playNewFishSound, playPetHeadSound, playPokeTankSound } from '../sound';
 
 interface PetWidgetProps {
   state: AppState;
@@ -44,7 +51,9 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   onToggleSound,
   onChangeScale,
 }) => {
-  const isFishing = Boolean(state.activeSession);
+  const petMode: PetMode = state.activeSession ? getSessionKind(state.activeSession) : 'idle';
+  const isActive = petMode !== 'idle';
+  const isOvertime = petMode === 'overtime';
   const isDark = state.settings.theme === 'dark';
   const showMoneyAlways = state.settings.showMoneyAlways ?? true;
   const soundEnabled = state.settings.soundEnabled ?? false;
@@ -77,13 +86,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   // Event tracking refs (hydration-safe, zero React re-render spam)
   const mountedAtRef = useRef<number>(Date.now());
   const stateStartMsRef = useRef<number>(Date.now());
-  const lastStretchStepRef = useRef<number>(0);
   const pokeTimesRef = useRef<number[]>([]);
-  const firedClockRef = useRef<{ dateKey: string; lunch: boolean; clockOut: boolean }>({
-    dateKey: toDateKey(Date.now()),
-    lunch: false,
-    clockOut: false,
-  });
 
   // Window-level drag/resize listener cleanup
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -92,10 +95,12 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   const todayCompleted = getSessionsForDate(state.sessions, todayKey).reduce((acc, s) => acc + s.earned, 0);
   const { earned: activeEarned } = computeActiveEarned(state, nowMs);
   const todayTotal = todayCompleted + activeEarned;
+  const isNegativeTotal = todayTotal < -0.004;
   const activeTag = state.activeSession?.tag || state.settings.currentTag || '放空';
-  const harvestCount = getHarvestFishCount(todayTotal);
-  const todayCoffeeCount = Math.floor(todayTotal / Math.max(1, state.settings.coffeePrice || 28));
-  const offWorkTime = state.settings.offWorkTime || '18:00';
+
+  // Fishbowl harvest driven by today's NET slacking duration (20m -> 2nd fish, 45m -> 3rd fish; overtime silently deducts!)
+  const netSlackingSec = computeTodayNetSlackingSec(state, nowMs);
+  const harvestCount = getHarvestFishCount(netSlackingSec);
 
   useEffect(() => {
     hoveredRef.current = hovered;
@@ -189,86 +194,26 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     }, durationMs);
   }, []);
 
-  // Reset continuous state duration counter whenever fishing <-> working switches
+  // Reset continuous mode duration counter whenever mode switches
   useEffect(() => {
     stateStartMsRef.current = state.activeSession?.start ?? Date.now();
-    lastStretchStepRef.current = 0;
-  }, [isFishing, state.activeSession?.start]);
+  }, [petMode, state.activeSession?.start]);
 
-  // Keep continuous state duration updated imperatively for MoyuPetScene (0 React re-renders)
+  // Keep continuous mode duration updated imperatively for MoyuPetScene (0 React re-renders)
   useEffect(() => {
     const startMs = state.activeSession?.start ?? stateStartMsRef.current;
     stateMinutesRef.current = Math.max(0, (nowMs - startMs) / 60000);
   }, [nowMs, state.activeSession?.start]);
 
-  // Spontaneous long-duration & workday clock events (pure 3D motion, zero text speech bubbles!)
-  useEffect(() => {
-    const checkSpontaneousEvents = () => {
-      if (!isVisible) return;
-      const now = new Date();
-      const dKey = toDateKey(now.getTime());
-      if (firedClockRef.current.dateKey !== dKey) {
-        firedClockRef.current = { dateKey: dKey, lunch: false, clockOut: false };
-      }
-
-      const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
-      // 1. Custom Clock-Out Celebration (e.g. 18:00, triggers once within a 3-min window!)
-      const [owH, owM] = offWorkTime.split(':').map((v) => Number(v));
-      if (Number.isFinite(owH) && Number.isFinite(owM)) {
-        const targetMin = owH * 60 + owM;
-        if (!firedClockRef.current.clockOut && nowMinutes >= targetMin && nowMinutes <= targetMin + 2) {
-          firedClockRef.current.clockOut = true;
-          triggerEventRef.current?.('event_clockout_party');
-          playCelebrateSound(soundEnabled);
-          showReaction('🎉', 'head', 1800);
-          return;
-        }
-      }
-
-      // 2. Noon Lunchtime Wiggle (12:00 - 12:02, once per day)
-      if (!firedClockRef.current.lunch && nowMinutes >= 12 * 60 && nowMinutes <= 12 * 60 + 2) {
-        firedClockRef.current.lunch = true;
-        triggerEventRef.current?.('event_lunch_wiggle');
-        return;
-      }
-
-      // 3. Long Continuous Work Stretch Nudge (every 40 min continuously idle/working -> pure 3D stretch + gentle ripple!)
-      if (!isFishing) {
-        const idleMins = Math.max(0, (Date.now() - stateStartMsRef.current) / 60000);
-        const step = Math.floor(idleMins / 40);
-        if (step >= 1 && step > lastStretchStepRef.current) {
-          lastStretchStepRef.current = step;
-          triggerEventRef.current?.('event_stretch_nudge');
-        }
-      }
-    };
-
-    const id = window.setInterval(checkSpontaneousEvents, 15000);
-    return () => window.clearInterval(id);
-  }, [isVisible, isFishing, offWorkTime, soundEnabled, showReaction]);
-
-  // Detect harvest fish milestones (1 -> 2 at ¥5, 2 -> 3 at ¥15) with hydration guard
+  // Pure 3D harvest reaction on unlocking a new fish (20m / 45m) & completely silent fish shrink on overtime deduction!
   const prevHarvestRef = useRef<number>(harvestCount);
   useEffect(() => {
     if (harvestCount > prevHarvestRef.current && Date.now() - mountedAtRef.current > 1500) {
       playNewFishSound(soundEnabled);
       triggerEventRef.current?.('event_new_fish_cheer');
-      showReaction('🐟 +1', 'tank', 1500);
     }
     prevHarvestRef.current = harvestCount;
-  }, [harvestCount, soundEnabled, showReaction]);
-
-  // Detect coffee milestones (each full coffee cup earned today!) with hydration guard
-  const prevCoffeeRef = useRef<number>(todayCoffeeCount);
-  useEffect(() => {
-    if (todayCoffeeCount > prevCoffeeRef.current && Date.now() - mountedAtRef.current > 1500) {
-      playCelebrateSound(soundEnabled);
-      triggerEventRef.current?.('event_coffee_milestone');
-      showReaction('☕', 'head', 1500);
-    }
-    prevCoffeeRef.current = todayCoffeeCount;
-  }, [todayCoffeeCount, soundEnabled, showReaction]);
+  }, [harvestCount, soundEnabled]);
 
   useEffect(() => {
     return () => {
@@ -447,6 +392,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
 
   const glassClass = isDark ? 'glass-dark' : 'glass-light';
   const subText = isDark ? 'text-[#b8a596]' : 'text-[#8c7766]';
+  const negativeMoneyText = isDark ? 'text-[#f092a0]' : 'text-[#c24d61]';
 
   const boxW = Math.round(224 * scale);
   const boxH = Math.round(236 * scale);
@@ -474,7 +420,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           <button
             type="button"
             data-interactive-ui="true"
-            aria-label={isFishing ? '暂停摸鱼' : '开始摸鱼'}
+            aria-label={isOvertime ? '停止加班' : isActive ? '暂停摸鱼' : '开始摸鱼'}
             onClick={(e) => {
               e.stopPropagation();
               onToggleFishing();
@@ -483,25 +429,33 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
               hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
             } px-2 py-1 rounded-full text-[10.5px] flex items-center gap-1 cursor-pointer transition hover:scale-105 shrink-0`}
           >
-            {isFishing ? <Pause className="w-2.5 h-2.5 text-[#e68443]" /> : <Play className="w-2.5 h-2.5 text-[#55aba5]" />}
-            <span>{isFishing ? '摸鱼' : '打盹'}</span>
+            {isOvertime ? (
+              <Pause className="w-2.5 h-2.5 text-[#d65d72]" />
+            ) : isActive ? (
+              <Pause className="w-2.5 h-2.5 text-[#e68443]" />
+            ) : (
+              <Play className="w-2.5 h-2.5 text-[#55aba5]" />
+            )}
+            <span>{isOvertime ? '加班' : isActive ? '摸鱼' : '打盹'}</span>
           </button>
 
-          <button
-            type="button"
-            data-interactive-ui="true"
-            aria-label="切换姿势标签"
-            onClick={(e) => {
-              e.stopPropagation();
-              onCycleTag();
-            }}
-            className={`${glassClass} ${
-              hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
-            } px-2 py-1 rounded-full text-[10.5px] ${subText} flex items-center gap-1 cursor-pointer transition hover:scale-105 min-w-0`}
-          >
-            <Tag className="w-2.5 h-2.5 opacity-75 shrink-0" />
-            <span className="max-w-[46px] truncate">{activeTag}</span>
-          </button>
+          {!isOvertime && (
+            <button
+              type="button"
+              data-interactive-ui="true"
+              aria-label="切换姿势标签"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCycleTag();
+              }}
+              className={`${glassClass} ${
+                hovered || isResizing ? 'pointer-events-auto' : 'pointer-events-none'
+              } px-2 py-1 rounded-full text-[10.5px] ${subText} flex items-center gap-1 cursor-pointer transition hover:scale-105 min-w-0`}
+            >
+              <Tag className="w-2.5 h-2.5 opacity-75 shrink-0" />
+              <span className="max-w-[46px] truncate">{activeTag}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -551,10 +505,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
       </div>
 
       {/* 3D Interactive Healing Cat + Frosted Fishbowl (zero intrusive OS hover tooltip!) */}
-      <div
-        className="relative"
-        style={{ width: `${canvasW}px`, height: `${canvasH}px` }}
-      >
+      <div className="relative" style={{ width: `${canvasW}px`, height: `${canvasH}px` }}>
         {reaction && (
           <div
             key={reaction.id}
@@ -569,7 +520,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
         )}
 
         <MoyuPetScene
-          isFishing={isFishing}
+          petMode={petMode}
           skin={state.settings.skin || 'apricot'}
           harvestCount={harvestCount}
           lightingMode={lightingMode}
@@ -604,17 +555,21 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
-              isFishing
-                ? 'bg-[#e68443] shadow-[0_0_8px_rgba(230,132,67,0.9)] animate-pulse'
-                : isDark
-                  ? 'bg-[#8c7766]/70'
-                  : 'bg-[#b5a394]/80'
+              isOvertime
+                ? 'bg-[#d65d72] shadow-[0_0_8px_rgba(214,93,114,0.85)] animate-pulse'
+                : isActive
+                  ? 'bg-[#e68443] shadow-[0_0_8px_rgba(230,132,67,0.9)] animate-pulse'
+                  : isDark
+                    ? 'bg-[#8c7766]/70'
+                    : 'bg-[#b5a394]/80'
             }`}
           />
-          <span className="flex items-baseline gap-0.5 leading-none">
-            <span className={`text-[10px] ${subText}`}>¥</span>
+          <span className={`flex items-baseline gap-0.5 leading-none ${isNegativeTotal ? negativeMoneyText : ''}`}>
+            <span className={`text-[10px] ${isNegativeTotal ? negativeMoneyText : subText}`}>
+              {isNegativeTotal ? '-¥' : '¥'}
+            </span>
             <span className="text-[13px] font-semibold tracking-tight tabular">
-              {todayTotal.toFixed(2)}
+              {Math.abs(todayTotal).toFixed(2)}
             </span>
           </span>
         </button>

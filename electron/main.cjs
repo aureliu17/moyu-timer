@@ -51,7 +51,11 @@ const DEFAULT_STATE = {
     alwaysOnTop: true,
     bossKey: 'Alt+M',
     coffeePrice: 28,
-    offWorkTime: '18:00',
+    workStartTime: '09:00',
+    workEndTime: '18:00',
+    lunchEnabled: true,
+    lunchStartTime: '12:00',
+    lunchEndTime: '13:30',
   },
   activeSession: null, // { start: number, tag: string } | null
   sessions: [], // { id, start, end, tag, durationSec, earned }[]
@@ -89,6 +93,9 @@ function loadState() {
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
       const mergedSettings = { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) };
+      if (!parsed.settings?.workEndTime && parsed.settings?.offWorkTime) {
+        mergedSettings.workEndTime = parsed.settings.offWorkTime;
+      }
       mergedSettings.petScale = clampScale(mergedSettings.petScale);
       return {
         ...DEFAULT_STATE,
@@ -115,26 +122,84 @@ function persistState() {
   }
 }
 
+function parseTimeHM(value) {
+  if (!value || !String(value).includes(':')) return null;
+  const [hStr, mStr] = String(value).split(':');
+  const hour = Number(hStr);
+  const minute = Number(mStr);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return { hour, minute };
+}
+
 function settleActiveSession(nowMs = Date.now()) {
   if (!appState || !appState.activeSession) return;
   const active = appState.activeSession;
-  const durationSec = Math.max(0, (nowMs - active.start) / 1000);
-  const earned = durationSec * getPerSecondRate(appState.settings);
+  const kind = active.kind === 'overtime' ? 'overtime' : 'slacking';
+  const clampedEnd = Math.max(active.start, nowMs);
+  const durationSec = Math.max(0, (clampedEnd - active.start) / 1000);
+  const gross = durationSec * getPerSecondRate(appState.settings);
+  const earned = kind === 'overtime' ? -gross : gross;
   if (durationSec >= 1) {
     appState.sessions = [
       {
         id: `${active.start}-${Math.random().toString(36).slice(2, 7)}`,
         start: active.start,
-        end: nowMs,
-        tag: active.tag || appState.settings.currentTag || '放空',
+        end: clampedEnd,
+        tag: active.tag || (kind === 'overtime' ? '加班' : appState.settings.currentTag || '放空'),
         durationSec,
         earned,
+        kind,
       },
       ...appState.sessions,
     ];
   }
   appState.activeSession = null;
   persistState();
+}
+
+function parseTimeToMinutes(value) {
+  const hm = parseTimeHM(value);
+  return hm ? hm.hour * 60 + hm.minute : null;
+}
+
+function isMinuteInRange(minute, startMin, endMin) {
+  if (startMin === endMin) return false;
+  if (startMin < endMin) return minute >= startMin && minute < endMin;
+  return minute >= startMin || minute < endMin;
+}
+
+function nextOccurrenceAfter(refMs, targetMin) {
+  const d = new Date(refMs);
+  const h = Math.floor(targetMin / 60);
+  const m = targetMin % 60;
+  const sameDay = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0, 0).getTime();
+  if (sameDay > refMs) return sameDay;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, m, 0, 0).getTime();
+}
+
+function checkWorkBoundaryAutoSettle() {
+  if (!appState || !appState.activeSession) return;
+  const active = appState.activeSession;
+  if (active.kind === 'overtime') return;
+  const settings = appState.settings || DEFAULT_STATE.settings;
+  const ws = parseTimeToMinutes(settings.workStartTime || '09:00');
+  const we = parseTimeToMinutes(settings.workEndTime || settings.offWorkTime || '18:00');
+  if (ws === null || we === null || ws === we) return;
+
+  const candidates = [nextOccurrenceAfter(active.start, we)];
+  if (settings.lunchEnabled !== false) {
+    const ls = parseTimeToMinutes(settings.lunchStartTime || '12:00');
+    const le = parseTimeToMinutes(settings.lunchEndTime || '13:30');
+    if (ls !== null && le !== null && ls !== le && isMinuteInRange(ls, ws, we)) {
+      candidates.push(nextOccurrenceAfter(active.start, ls));
+    }
+  }
+  const boundaryMs = Math.min(...candidates);
+  if (Date.now() >= boundaryMs) {
+    settleActiveSession(boundaryMs);
+    broadcastState(null);
+  }
 }
 
 function broadcastState(senderWebContents) {
@@ -555,6 +620,7 @@ if (!gotLock) {
 
     screen.on('display-removed', ensurePetVisibleOnScreen);
     screen.on('display-metrics-changed', ensurePetVisibleOnScreen);
+    setInterval(checkWorkBoundaryAutoSettle, 15000);
   });
 
   app.on('before-quit', () => {

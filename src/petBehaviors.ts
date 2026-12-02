@@ -1,47 +1,50 @@
 import * as THREE from 'three';
 
 /**
- * Modular Autonomous Pet Behavior & Spontaneous Event Director.
- * Drives pure 3D body language, fish choreography, water ripples & aquarium glow
- * without any intrusive text speech bubbles.
+ * Modular Autonomous Pet Behavior Director.
+ * 3 distinct autonomous action libraries (Sleep / Fishing / Overtime) + tactile reactions.
+ * Pure 3D body language, fish choreography, water ripples & aquarium glow — zero text bubbles.
  */
+
+export type PetMode = 'idle' | 'slacking' | 'overtime';
 
 export type IdleMood =
   | 'none'
-  | 'sleep_twitch'
-  | 'sleep_dream_tail'
-  | 'sleep_deep_nod'
-  | 'sleep_stretch'
   | 'sleep_yawn_stretch'
+  | 'sleep_nod_startle'
+  | 'sleep_dream_paddle'
+  | 'sleep_peek_around'
   | 'sleep_deep_snore'
-  | 'sleep_peek_nudge';
+  | 'sleep_ear_twitch';
 
 export type FishMood =
   | 'none'
   | 'fish_double_splash'
-  | 'fish_curious_tilt'
-  | 'fish_happy_groove'
-  | 'fish_look_around'
-  | 'fish_paw_shake'
-  | 'fish_pounce_watch'
-  | 'fish_tail_celebrate'
   | 'fish_boss_patrol'
-  | 'fish_deep_groove';
+  | 'fish_curious_tilt'
+  | 'fish_pounce_watch'
+  | 'fish_paw_shake'
+  | 'fish_happy_groove'
+  | 'fish_tail_swish';
+
+export type OvertimeMood =
+  | 'none'
+  | 'overtime_heavy_sigh'
+  | 'overtime_head_drop'
+  | 'overtime_lazy_poke'
+  | 'overtime_glare_up'
+  | 'overtime_tail_droop';
 
 export type SpecialEventMood =
-  | 'event_stretch_nudge'
-  | 'event_lunch_wiggle'
-  | 'event_clockout_party'
-  | 'event_coffee_milestone'
   | 'event_new_fish_cheer'
   | 'event_fish_frenzy'
   | 'event_dizzy_recover';
 
-export type PetMood = IdleMood | FishMood | SpecialEventMood;
+export type PetMood = IdleMood | FishMood | OvertimeMood | SpecialEventMood;
 
 export interface BehaviorContext {
-  isFishing: boolean;
-  /** Minutes continuously spent in the current state (continuous work/idle OR continuous slacking) */
+  mode: PetMode;
+  /** Minutes continuously spent in the current mode */
   stateMinutes: number;
   isFridayAfternoon: boolean;
   isAfternoonSlump: boolean;
@@ -49,6 +52,7 @@ export interface BehaviorContext {
 
 export interface AutonomousDirectorState {
   mood: PetMood;
+  lastMood: PetMood;
   elapsed: number;
   duration: number;
   nextCooldown: number;
@@ -58,31 +62,29 @@ export interface AutonomousDirectorState {
 }
 
 const DEFAULT_EVENT_DURATIONS: Record<SpecialEventMood, number> = {
-  event_stretch_nudge: 4.2,
-  event_lunch_wiggle: 4.6,
-  event_clockout_party: 5.8,
-  event_coffee_milestone: 4.0,
-  event_new_fish_cheer: 4.2,
-  event_fish_frenzy: 4.6,
+  event_new_fish_cheer: 4.0,
+  event_fish_frenzy: 4.4,
   event_dizzy_recover: 2.3,
 };
 
 /**
- * Daily harvest fish milestone progression inside the frosted bowl.
- * 1 fish default -> 2nd golden fish at ¥5 -> 3rd rose-peach fish at ¥15.
+ * Daily harvest fish progression driven by today's NET slacking duration (in seconds).
+ * 1 fish default -> 20 min (1200s) unlocks 2nd golden fish -> 45 min (2700s) unlocks 3rd rose-peach fish.
+ * Overtime deducts net slacking duration in real time, silently shrinking extra fish away if it drops below thresholds.
  */
-export function getHarvestFishCount(todayTotal: number): number {
-  if (todayTotal >= 15) return 3;
-  if (todayTotal >= 5) return 2;
+export function getHarvestFishCount(netSlackingSec: number): number {
+  if (netSlackingSec >= 45 * 60) return 3;
+  if (netSlackingSec >= 20 * 60) return 2;
   return 1;
 }
 
 export function createDirectorState(): AutonomousDirectorState {
   return {
     mood: 'none',
+    lastMood: 'none',
     elapsed: 0,
     duration: 2.8,
-    nextCooldown: 5.0,
+    nextCooldown: 2.8,
     cancelling: false,
     weight: 0,
     pendingEvent: null,
@@ -94,13 +96,13 @@ export function cancelActiveMood(auto: AutonomousDirectorState) {
   if (auto.mood !== 'none') {
     auto.cancelling = true;
   } else {
-    auto.nextCooldown = 4.2 + Math.random() * 4.2;
+    auto.nextCooldown = 2.6 + Math.random() * 2.4;
   }
 }
 
 /**
- * Smoothly queues a special event (milestone, workday clock, poke-combo, dizzy drop).
- * If another mood is currently active, gracefully fades it out first so poses NEVER snap!
+ * Smoothly queues a special event (new fish harvest, 3x poke frenzy, shake-drag dizzy).
+ * If another mood is currently active, gracefully fades it out first so poses NEVER snap.
  */
 export function triggerSpecialEvent(
   auto: AutonomousDirectorState,
@@ -120,71 +122,80 @@ export function triggerSpecialEvent(
   }
 }
 
-function pickNextIdleMood(ctx: BehaviorContext): { mood: IdleMood; duration: number } {
+function pickAvoidRepeat<T extends PetMood>(pool: T[], lastMood: PetMood): T {
+  const filtered = pool.filter((m) => m !== lastMood);
+  const src = filtered.length > 0 ? filtered : pool;
+  return src[Math.floor(Math.random() * src.length)];
+}
+
+function pickNextIdleMood(ctx: BehaviorContext, lastMood: PetMood): { mood: IdleMood; duration: number } {
   const pool: IdleMood[] = [
-    'sleep_twitch',
-    'sleep_dream_tail',
-    'sleep_deep_nod',
-    'sleep_stretch',
     'sleep_yawn_stretch',
+    'sleep_nod_startle',
+    'sleep_dream_paddle',
+    'sleep_peek_around',
+    'sleep_deep_snore',
+    'sleep_ear_twitch',
   ];
 
-  // After working/idling 15+ minutes, add cozy deep snore & deeper yawns
-  if (ctx.stateMinutes >= 15) {
-    pool.push('sleep_deep_snore', 'sleep_deep_snore', 'sleep_yawn_stretch');
-  }
-  // After 35+ minutes continuously working, cat occasionally peeks up & gently taps the water
-  if (ctx.stateMinutes >= 35) {
-    pool.push('sleep_peek_nudge', 'sleep_peek_nudge');
-  }
-  // Afternoon tea slump (14:45 - 15:45): extra cozy yawns & sleepy nods
-  if (ctx.isAfternoonSlump) {
-    pool.push('sleep_yawn_stretch', 'sleep_deep_nod');
+  if (ctx.stateMinutes >= 12 || ctx.isAfternoonSlump) {
+    pool.push('sleep_yawn_stretch', 'sleep_deep_snore', 'sleep_nod_startle');
   }
 
-  const mood = pool[Math.floor(Math.random() * pool.length)];
+  const mood = pickAvoidRepeat(pool, lastMood);
   const duration =
-    mood === 'sleep_deep_snore' || mood === 'sleep_peek_nudge'
-      ? 3.4 + Math.random() * 1.4
-      : 2.4 + Math.random() * 1.8;
+    mood === 'sleep_nod_startle' || mood === 'sleep_peek_around' || mood === 'sleep_deep_snore'
+      ? 3.2 + Math.random() * 1.2
+      : 2.6 + Math.random() * 1.2;
   return { mood, duration };
 }
 
-function pickNextFishMood(ctx: BehaviorContext): { mood: FishMood; duration: number } {
+function pickNextFishMood(ctx: BehaviorContext, lastMood: PetMood): { mood: FishMood; duration: number } {
   const pool: FishMood[] = [
     'fish_double_splash',
+    'fish_boss_patrol',
     'fish_curious_tilt',
-    'fish_happy_groove',
-    'fish_look_around',
-    'fish_paw_shake',
     'fish_pounce_watch',
-    'fish_tail_celebrate',
+    'fish_paw_shake',
+    'fish_happy_groove',
+    'fish_tail_swish',
   ];
 
-  // After 8+ minutes continuous slacking, cat checks for the boss more vigilantly!
-  if (ctx.stateMinutes >= 8) {
-    pool.push('fish_boss_patrol', 'fish_boss_patrol');
+  if (ctx.stateMinutes >= 5) {
+    pool.push('fish_boss_patrol');
   }
-  // After 18+ minutes continuous slacking, cat gets extra groovy & bold!
-  if (ctx.stateMinutes >= 18) {
-    pool.push('fish_deep_groove', 'fish_deep_groove', 'fish_tail_celebrate');
-  }
-  // Friday afternoon hype!
-  if (ctx.isFridayAfternoon) {
-    pool.push('fish_happy_groove', 'fish_tail_celebrate', 'fish_deep_groove');
+  if (ctx.stateMinutes >= 15 || ctx.isFridayAfternoon) {
+    pool.push('fish_happy_groove', 'fish_tail_swish');
   }
 
-  const mood = pool[Math.floor(Math.random() * pool.length)];
+  const mood = pickAvoidRepeat(pool, lastMood);
   const duration =
-    mood === 'fish_boss_patrol' || mood === 'fish_deep_groove'
-      ? 3.4 + Math.random() * 1.5
-      : 2.6 + Math.random() * 1.8;
+    mood === 'fish_boss_patrol' || mood === 'fish_pounce_watch'
+      ? 3.2 + Math.random() * 1.2
+      : 2.6 + Math.random() * 1.3;
+  return { mood, duration };
+}
+
+function pickNextOvertimeMood(lastMood: PetMood): { mood: OvertimeMood; duration: number } {
+  const pool: OvertimeMood[] = [
+    'overtime_heavy_sigh',
+    'overtime_head_drop',
+    'overtime_lazy_poke',
+    'overtime_glare_up',
+    'overtime_tail_droop',
+  ];
+
+  const mood = pickAvoidRepeat(pool, lastMood);
+  const duration =
+    mood === 'overtime_glare_up' || mood === 'overtime_heavy_sigh'
+      ? 3.4 + Math.random() * 1.1
+      : 2.8 + Math.random() * 1.2;
   return { mood, duration };
 }
 
 /**
  * Advances the autonomous behavior director with smooth bell-curve entry/exit
- * so toggling fishing, ending a mood, or chaining special events never snaps.
+ * so toggling modes, ending a mood, or chaining special events never snaps.
  */
 export function stepAutonomousDirector(
   auto: AutonomousDirectorState,
@@ -203,8 +214,14 @@ export function stepAutonomousDirector(
     } else {
       auto.nextCooldown -= dt;
       if (auto.nextCooldown <= 0) {
-        const picked = ctx.isFishing ? pickNextFishMood(ctx) : pickNextIdleMood(ctx);
+        const picked =
+          ctx.mode === 'slacking'
+            ? pickNextFishMood(ctx, auto.lastMood)
+            : ctx.mode === 'overtime'
+              ? pickNextOvertimeMood(auto.lastMood)
+              : pickNextIdleMood(ctx, auto.lastMood);
         auto.mood = picked.mood;
+        auto.lastMood = picked.mood;
         auto.duration = picked.duration;
         auto.elapsed = 0;
         auto.cancelling = false;
@@ -219,7 +236,7 @@ export function stepAutonomousDirector(
     }
   }
 
-  const dampSpeed = auto.pendingEvent ? 9.5 : 6.0;
+  const dampSpeed = auto.pendingEvent ? 9.5 : 6.2;
   auto.weight = THREE.MathUtils.damp(auto.weight, targetAutoEnv, dampSpeed, dt);
 
   if (auto.cancelling && auto.weight < 0.008) {
@@ -232,8 +249,8 @@ export function stepAutonomousDirector(
       auto.pendingEvent = null;
     } else {
       auto.mood = 'none';
-      const cadenceMult = ctx.isFridayAfternoon ? 0.78 : 1.0;
-      auto.nextCooldown = (5.0 + Math.random() * 6.5) * cadenceMult;
+      const cadenceMult = ctx.mode === 'overtime' ? 1.15 : ctx.isFridayAfternoon ? 0.82 : 1.0;
+      auto.nextCooldown = (3.2 + Math.random() * 3.0) * cadenceMult;
     }
   }
 
@@ -248,10 +265,15 @@ export interface BehaviorPoseOffsets {
   fishHeadRx: number;
   fishHeadRy: number;
   fishHeadRz: number;
+  overtimeHeadRx: number;
+  overtimeHeadRy: number;
+  overtimeHeadRz: number;
   sleepPawRx: number;
   fishPawRx: number;
   fishPawRz: number;
+  overtimePawRx: number;
   tailSleepOffset: number;
+  tailOvertimeOffset: number;
   tailAmpBoost: number;
   happySquint: number;
   forceWake: number;
@@ -276,10 +298,15 @@ export function evaluateBehaviorOffsets(
   let fishHeadRx = 0;
   let fishHeadRy = 0;
   let fishHeadRz = 0;
+  let overtimeHeadRx = 0;
+  let overtimeHeadRy = 0;
+  let overtimeHeadRz = 0;
   let sleepPawRx = 0;
   let fishPawRx = basePawRx;
   let fishPawRz = 0;
+  let overtimePawRx = 0;
   let tailSleepOffset = 0;
+  let tailOvertimeOffset = 0;
   let tailAmpBoost = 0;
   let happySquint = 0;
   let forceWake = 0;
@@ -290,167 +317,162 @@ export function evaluateBehaviorOffsets(
   let lightGlowBoost = 0;
   let bubbleBoost = 0;
 
+  const u = auto.duration > 0 ? Math.min(1, auto.elapsed / auto.duration) : 0;
+
   switch (auto.mood) {
-    // --- Idle / Sleep Moods ---
-    case 'sleep_stretch':
-      spineRx -= autoEnv * 0.06;
-      break;
+    // --- 1. Idle / Sleep Autonomous Library (6 moves) ---
     case 'sleep_yawn_stretch':
-      spineRx -= autoEnv * 0.095;
-      sleepHeadRx -= autoEnv * 0.22;
-      sleepHeadRz += autoEnv * 0.1;
-      tailSleepOffset -= autoEnv * 0.18;
+      spineRx -= autoEnv * 0.11;
+      sleepHeadRx -= autoEnv * 0.25;
+      sleepHeadRz += autoEnv * 0.14;
+      tailSleepOffset -= autoEnv * 0.22;
       break;
-    case 'sleep_twitch':
-      sleepHeadRz += Math.sin(auto.elapsed * 11) * 0.045 * autoEnv;
-      break;
-    case 'sleep_deep_nod':
-      sleepHeadRx += autoEnv * 0.12;
-      break;
-    case 'sleep_dream_tail':
-      tailSleepOffset += Math.sin(t * 4.2) * 0.12 * autoEnv;
-      break;
-    case 'sleep_deep_snore': {
-      // Deep slow peaceful breathing cycle after long continuous work
-      const snore = Math.sin(auto.elapsed * 2.1);
-      spineRx += snore * 0.042 * autoEnv;
-      sleepHeadRx += (0.07 + snore * 0.05) * autoEnv;
+
+    case 'sleep_nod_startle': {
+      // Head dips heavy until ~58%, then cute little startle-jolt awake before dozing back off!
+      if (u < 0.58) {
+        const dip = Math.sin((u / 0.58) * Math.PI * 0.5);
+        sleepHeadRx += dip * 0.22 * autoEnv;
+      } else {
+        const jolt = Math.sin(((u - 0.58) / 0.42) * Math.PI);
+        sleepHeadRx -= jolt * 0.20 * autoEnv;
+        sleepHeadRz += jolt * 0.12 * autoEnv;
+        forceWake = jolt * 0.88 * autoEnv;
+      }
       break;
     }
-    case 'sleep_peek_nudge': {
-      // Gently opens eyes, looks up at user, taps the water once to nudge you to stretch!
-      forceWake = autoEnv * 0.85;
+
+    case 'sleep_dream_paddle': {
+      // Dreaming of fish: eyes closed, front paw gently paddles & tail flicks!
+      const pad = Math.sin(auto.elapsed * 5.2);
+      sleepPawRx += pad * 0.14 * autoEnv;
+      tailSleepOffset += pad * 0.18 * autoEnv;
+      sleepHeadRz += Math.cos(auto.elapsed * 2.6) * 0.06 * autoEnv;
+      ripplePower = autoEnv * 0.45;
+      break;
+    }
+
+    case 'sleep_peek_around': {
+      // Briefly opens eyes, lifts head to look left & right around the desk, then settles back
+      forceWake = autoEnv * 0.92;
       sleepHeadRx -= autoEnv * 0.19;
-      sleepHeadRz += autoEnv * 0.18;
-      const tap = Math.max(0, Math.sin(auto.elapsed * 3.4));
-      sleepPawRx += tap * 0.14 * autoEnv;
-      ripplePower = autoEnv * 0.72;
-      tailSleepOffset += Math.sin(t * 4.5) * 0.1 * autoEnv;
+      sleepHeadRy += Math.sin(auto.elapsed * 2.7) * 0.34 * autoEnv;
+      sleepHeadRz += Math.cos(auto.elapsed * 2.7) * 0.08 * autoEnv;
+      tailSleepOffset += Math.sin(auto.elapsed * 3.5) * 0.1 * autoEnv;
       break;
     }
 
-    // --- Fishing / Slacking Moods ---
+    case 'sleep_deep_snore': {
+      // Noticeable deep slow rhythmic breathing & sleepy head bob
+      const snore = Math.sin(auto.elapsed * 2.3);
+      spineRx += snore * 0.055 * autoEnv;
+      sleepHeadRx += (0.09 + snore * 0.065) * autoEnv;
+      break;
+    }
+
+    case 'sleep_ear_twitch':
+      sleepHeadRz += Math.sin(auto.elapsed * 12.5) * 0.075 * autoEnv;
+      tailSleepOffset += Math.cos(auto.elapsed * 6.5) * 0.14 * autoEnv;
+      break;
+
+    // --- 2. Slacking / Fishing Autonomous Library (7 moves) ---
     case 'fish_double_splash':
-      pawFreq = THREE.MathUtils.lerp(2.7, 7.2, autoEnv);
+      pawFreq = THREE.MathUtils.lerp(2.7, 7.4, autoEnv);
       ripplePower = autoEnv;
-      rippleRateBoost = autoEnv * 0.7;
-      break;
-    case 'fish_curious_tilt':
-      fishHeadRz += autoEnv * 0.32;
-      fishHeadRx += autoEnv * 0.05;
-      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.14, autoEnv);
-      break;
-    case 'fish_happy_groove':
-      fishHeadRz += Math.sin(t * 4.8) * 0.16 * autoEnv;
-      fishHeadRx -= autoEnv * 0.05;
-      tailAmpBoost += autoEnv * 0.65;
-      happySquint = autoEnv * 0.92;
-      break;
-    case 'fish_look_around':
-      fishHeadRx -= autoEnv * 0.1;
-      fishHeadRy += Math.sin(auto.elapsed * 2.6) * 0.34 * autoEnv;
-      break;
-    case 'fish_boss_patrol': {
-      // Sharp "checking left & right if the boss is coming" lookout with paw paused mid-air!
-      fishHeadRx -= autoEnv * 0.16;
-      fishHeadRy += Math.sin(auto.elapsed * 3.4) * 0.42 * autoEnv;
-      fishHeadRz += Math.cos(auto.elapsed * 3.4) * 0.07 * autoEnv;
-      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.24, autoEnv);
-      break;
-    }
-    case 'fish_deep_groove':
-      // Bold celebratory slacking groove after 18+ continuous minutes
-      fishHeadRz += Math.sin(t * 5.2) * 0.2 * autoEnv;
-      fishHeadRx += Math.sin(t * 2.6) * 0.06 * autoEnv;
-      pawFreq = THREE.MathUtils.lerp(2.7, 5.8, autoEnv);
-      tailAmpBoost += autoEnv * 0.95;
-      happySquint = autoEnv * 0.85;
-      ripplePower = autoEnv * 0.85;
-      break;
-    case 'fish_paw_shake':
-      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.32, autoEnv);
-      fishPawRz += Math.sin(t * 12) * 0.09 * autoEnv;
-      break;
-    case 'fish_pounce_watch': {
-      fishHeadRx += autoEnv * 0.13;
-      fishHeadRy += Math.sin(t * 1.6) * 0.1 * autoEnv;
-      const pounce = Math.max(0, Math.sin(auto.elapsed * 4.5));
-      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.18 + pounce * 0.34, autoEnv);
-      ripplePower = autoEnv;
-      break;
-    }
-    case 'fish_tail_celebrate':
-      fishHeadRx -= autoEnv * 0.07;
-      fishHeadRz += Math.sin(t * 3.8) * 0.09 * autoEnv;
-      tailAmpBoost += autoEnv * 0.95;
+      rippleRateBoost = autoEnv * 0.78;
+      bubbleBoost = autoEnv * 0.45;
       break;
 
-    // --- Special Spontaneous & Milestone Events (work cleanly in BOTH sleep & fishing!) ---
-    case 'event_stretch_nudge': {
-      // Long continuous work (40+ min): wakes up, big cozy stretch, gentle water tap reminder
-      forceWake = autoEnv;
-      spineRx -= autoEnv * 0.095;
-      sleepHeadRx -= autoEnv * 0.22;
-      sleepHeadRz += Math.sin(auto.elapsed * 2.2) * 0.16 * autoEnv;
-      fishHeadRx -= autoEnv * 0.12;
-      fishHeadRz += Math.sin(auto.elapsed * 2.2) * 0.16 * autoEnv;
-      const nudgeTap = Math.max(0, Math.sin(auto.elapsed * 3.8));
-      sleepPawRx += nudgeTap * 0.16 * autoEnv;
-      ripplePower = autoEnv * 0.8;
-      tailSleepOffset -= autoEnv * 0.18;
+    case 'fish_boss_patrol':
+      // Alert "checking left & right if the boss is coming" with paw paused mid-air!
+      fishHeadRx -= autoEnv * 0.16;
+      fishHeadRy += Math.sin(auto.elapsed * 3.5) * 0.44 * autoEnv;
+      fishHeadRz += Math.cos(auto.elapsed * 3.5) * 0.08 * autoEnv;
+      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.26, autoEnv);
       break;
-    }
-    case 'event_lunch_wiggle': {
-      // Noon 12:00 lunchtime excitement!
-      forceWake = autoEnv;
-      const wig = Math.sin(auto.elapsed * 5.2);
-      sleepHeadRx -= autoEnv * 0.16;
-      sleepHeadRz += wig * 0.16 * autoEnv;
-      fishHeadRx -= autoEnv * 0.09;
-      fishHeadRz += wig * 0.16 * autoEnv;
-      tailSleepOffset += wig * 0.18 * autoEnv;
-      tailAmpBoost += autoEnv * 0.85;
-      fishSpeedBoost = autoEnv * 0.65;
-      ripplePower = autoEnv * 0.65;
-      bubbleBoost = autoEnv * 0.5;
+
+    case 'fish_curious_tilt':
+      fishHeadRz += autoEnv * 0.35;
+      fishHeadRx += autoEnv * 0.07;
+      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.16, autoEnv);
       break;
-    }
-    case 'event_clockout_party': {
-      // Clock-out celebration (e.g. 18:00): joyful head bob, lively paw splashes, warm golden tank party!
-      forceWake = autoEnv;
-      const party = Math.sin(auto.elapsed * 6.0);
-      spineRx -= autoEnv * 0.04;
-      sleepHeadRx -= autoEnv * 0.18;
-      sleepHeadRz += party * 0.2 * autoEnv;
-      fishHeadRx -= autoEnv * 0.1;
-      fishHeadRz += party * 0.2 * autoEnv;
-      pawFreq = THREE.MathUtils.lerp(2.7, 7.6, autoEnv);
-      sleepPawRx -= Math.abs(party) * 0.22 * autoEnv;
-      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.08 + party * 0.24, autoEnv);
-      tailSleepOffset += party * 0.22 * autoEnv;
-      tailAmpBoost += autoEnv * 1.15;
+
+    case 'fish_pounce_watch': {
+      fishHeadRx += autoEnv * 0.15;
+      fishHeadRy += Math.sin(t * 1.8) * 0.12 * autoEnv;
+      const pounce = Math.max(0, Math.sin(auto.elapsed * 4.8));
+      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.20 + pounce * 0.36, autoEnv);
       ripplePower = autoEnv;
-      rippleRateBoost = autoEnv * 0.9;
-      fishSpeedBoost = autoEnv * 0.95;
-      lightGlowBoost = autoEnv * 0.9;
-      bubbleBoost = autoEnv * 0.85;
+      fishSpeedBoost = autoEnv * 0.35;
       break;
     }
-    case 'event_coffee_milestone': {
-      // Earned another full cup of coffee! Happy squint + proud little nod + warm glow
-      forceWake = autoEnv;
-      happySquint = autoEnv * 0.92;
-      const sway = Math.sin(auto.elapsed * 4.8);
-      sleepHeadRx -= autoEnv * 0.14;
-      sleepHeadRz += sway * 0.15 * autoEnv;
-      fishHeadRx -= autoEnv * 0.08;
-      fishHeadRz += sway * 0.15 * autoEnv;
+
+    case 'fish_paw_shake':
+      fishPawRx = THREE.MathUtils.lerp(fishPawRx, -0.34, autoEnv);
+      fishPawRz += Math.sin(t * 14) * 0.11 * autoEnv;
+      break;
+
+    case 'fish_happy_groove':
+      fishHeadRz += Math.sin(t * 5.0) * 0.19 * autoEnv;
+      fishHeadRx -= autoEnv * 0.06;
       tailAmpBoost += autoEnv * 0.85;
-      ripplePower = autoEnv * 0.8;
-      lightGlowBoost = autoEnv * 0.7;
-      bubbleBoost = autoEnv * 0.55;
+      happySquint = autoEnv * 0.92;
+      break;
+
+    case 'fish_tail_swish':
+      fishHeadRx -= autoEnv * 0.09;
+      fishHeadRz += Math.sin(t * 3.8) * 0.10 * autoEnv;
+      tailAmpBoost += autoEnv * 1.05;
+      lightGlowBoost = autoEnv * 0.35;
+      break;
+
+    // --- 3. Overtime / Exhausted Autonomous Library (5 moves) ---
+    case 'overtime_heavy_sigh': {
+      // Slow weary inhale lift, then heavy deflated slump
+      const sighCurve = u < 0.32 ? -Math.sin((u / 0.32) * Math.PI) * 0.6 : Math.sin(((u - 0.32) / 0.68) * Math.PI);
+      spineRx += sighCurve * 0.085 * autoEnv;
+      overtimeHeadRx += sighCurve * 0.14 * autoEnv;
+      tailOvertimeOffset += sighCurve * 0.10 * autoEnv;
       break;
     }
+
+    case 'overtime_head_drop': {
+      // Head sinks heavily toward bowl rim, weakly bobs back
+      const sink = Math.sin(u * Math.PI);
+      overtimeHeadRx += sink * 0.21 * autoEnv;
+      overtimeHeadRz += sink * 0.10 * autoEnv;
+      spineRx += sink * 0.045 * autoEnv;
+      break;
+    }
+
+    case 'overtime_lazy_poke': {
+      // Half-hearted slow single water tap with barely any energy
+      const tap = Math.sin(u * Math.PI * 2);
+      overtimePawRx += (-0.12 + Math.max(0, tap) * 0.16) * autoEnv;
+      overtimeHeadRx += 0.06 * autoEnv;
+      ripplePower = Math.max(0, tap) * 0.42 * autoEnv;
+      break;
+    }
+
+    case 'overtime_glare_up': {
+      // Briefly opens weary eyes and tilts head up to stare plaintively at the user!
+      forceWake = autoEnv * 0.92;
+      overtimeHeadRx -= autoEnv * 0.28;
+      overtimeHeadRz -= autoEnv * 0.16;
+      overtimeHeadRy += Math.sin(auto.elapsed * 1.9) * 0.15 * autoEnv;
+      spineRx -= autoEnv * 0.035;
+      break;
+    }
+
+    case 'overtime_tail_droop': {
+      // Slow defeated tail flop
+      const flop = Math.sin(auto.elapsed * 2.0);
+      tailOvertimeOffset += flop * 0.16 * autoEnv;
+      spineRx += autoEnv * 0.035;
+      break;
+    }
+
+    // --- 4. Special Tactile & Harvest Events (work cleanly in ALL 3 modes!) ---
     case 'event_new_fish_cheer': {
       // Discovered a newly unlocked harvest fish swimming into the bowl!
       forceWake = autoEnv;
@@ -459,6 +481,8 @@ export function evaluateBehaviorOffsets(
       sleepHeadRy += track * 0.24 * autoEnv;
       fishHeadRx += autoEnv * 0.12;
       fishHeadRy += track * 0.26 * autoEnv;
+      overtimeHeadRx -= autoEnv * 0.16;
+      overtimeHeadRy += track * 0.22 * autoEnv;
       tailSleepOffset += track * 0.2 * autoEnv;
       tailAmpBoost += autoEnv * 0.95;
       fishSpeedBoost = autoEnv * 0.7;
@@ -467,6 +491,7 @@ export function evaluateBehaviorOffsets(
       bubbleBoost = autoEnv * 0.65;
       break;
     }
+
     case 'event_fish_frenzy': {
       // 3x rapid tank pokes -> fish swirl party & cat tracks them eagerly!
       forceWake = autoEnv;
@@ -477,6 +502,8 @@ export function evaluateBehaviorOffsets(
       fishHeadRx += autoEnv * 0.11;
       fishHeadRy += scan * 0.36 * autoEnv;
       fishHeadRz += Math.cos(auto.elapsed * 5.0) * 0.09 * autoEnv;
+      overtimeHeadRx -= autoEnv * 0.18;
+      overtimeHeadRy += scan * 0.30 * autoEnv;
       tailSleepOffset += scan * 0.16 * autoEnv;
       tailAmpBoost += autoEnv * 0.8;
       fishSpeedBoost = autoEnv * 1.15;
@@ -485,14 +512,17 @@ export function evaluateBehaviorOffsets(
       bubbleBoost = autoEnv * 1.0;
       break;
     }
+
     case 'event_dizzy_recover': {
       // Cute gentle shake-off after user drags & shakes the pet rapidly across screen!
       const shake = Math.sin(auto.elapsed * 13.5);
       sleepHeadRz += shake * 0.2 * autoEnv;
       fishHeadRz += shake * 0.2 * autoEnv;
+      overtimeHeadRz += shake * 0.2 * autoEnv;
       fishHeadRy += Math.cos(auto.elapsed * 13.5) * 0.1 * autoEnv;
       break;
     }
+
     default:
       break;
   }
@@ -505,10 +535,15 @@ export function evaluateBehaviorOffsets(
     fishHeadRx,
     fishHeadRy,
     fishHeadRz,
+    overtimeHeadRx,
+    overtimeHeadRy,
+    overtimeHeadRz,
     sleepPawRx,
     fishPawRx,
     fishPawRz,
+    overtimePawRx,
     tailSleepOffset,
+    tailOvertimeOffset,
     tailAmpBoost,
     happySquint,
     forceWake,
