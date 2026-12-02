@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' moyu: data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' moyu: data: blob:; connect-src 'self' moyu: data: blob: http://127.0.0.1:5173 ws://127.0.0.1:5173;"
+    />
+    <title>摸鱼计时器</title>
+  </head>
+  <body class="bg-transparent overflow-hidden select-none m-0 p-0">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

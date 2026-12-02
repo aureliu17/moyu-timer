@@ -1,0 +1,774 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Cat,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Moon,
+  Pause,
+  Pin,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { AppSettings, AppState, SalaryMode } from '../types';
+import { CAT_SKINS } from '../skins';
+import {
+  computeActiveEarned,
+  formatDuration,
+  formatTimeHM,
+  getHourlyRate,
+  getMonthTotals,
+  getSessionsForDate,
+  toDateKey,
+} from '../store';
+import { getHarvestFishCount } from './MoyuPetScene';
+
+interface CalendarLedgerCardProps {
+  state: AppState;
+  nowMs: number;
+  onUpdateState: (updater: AppState | ((prev: AppState) => AppState)) => void;
+  onToggleFishing: () => void;
+  onClose?: () => void;
+}
+
+type CardTab = 'journal' | 'skins' | 'settings';
+
+const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+const SCALE_PRESETS = [
+  { label: '小巧', value: 0.85 },
+  { label: '标准', value: 1.0 },
+  { label: '舒适', value: 1.2 },
+  { label: '超大', value: 1.4 },
+];
+
+export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
+  state,
+  nowMs,
+  onUpdateState,
+  onToggleFishing,
+  onClose,
+}) => {
+  const isDark = state.settings.theme === 'dark';
+  const todayDate = new Date(nowMs);
+  const todayKey = toDateKey(nowMs);
+
+  const [activeTab, setActiveTab] = useState<CardTab>('journal');
+  const [viewYear, setViewYear] = useState(todayDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(todayDate.getMonth());
+  const [selectedKey, setSelectedKey] = useState(todayKey);
+  const [newTagText, setNewTagText] = useState('');
+
+  const { dayMap, monthEarned, activeDays } = useMemo(
+    () => getMonthTotals(state, viewYear, viewMonth, nowMs),
+    [state, viewYear, viewMonth, nowMs],
+  );
+
+  const todayCompleted = useMemo(
+    () => getSessionsForDate(state.sessions, todayKey).reduce((acc, s) => acc + s.earned, 0),
+    [state.sessions, todayKey],
+  );
+  const { durationSec: activeSec, earned: activeEarned } = computeActiveEarned(state, nowMs);
+  const todayTotal = todayCompleted + activeEarned;
+  const harvestFishCount = getHarvestFishCount(todayTotal);
+
+  const selectedSessions = useMemo(
+    () => getSessionsForDate(state.sessions, selectedKey),
+    [state.sessions, selectedKey],
+  );
+  const selectedDayInfo = dayMap.get(selectedKey) || { earned: 0, durationSec: 0 };
+  const isSelectedToday = selectedKey === todayKey;
+  const hourlyRate = getHourlyRate(state.settings);
+  const coffeeCount = Math.floor(monthEarned / Math.max(1, state.settings.coffeePrice || 28));
+  const currentScale = state.settings.petScale ?? 1.0;
+  const lightingMode = state.settings.lightingMode ?? 'auto';
+
+  const calendarCells = useMemo(() => {
+    const firstDay = new Date(viewYear, viewMonth, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7;
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const cells: Array<{ day: number | null; key: string | null }> = [];
+    for (let i = 0; i < startOffset; i++) cells.push({ day: null, key: null });
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ day: d, key });
+    }
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  };
+
+  const jumpToday = () => {
+    setViewYear(todayDate.getFullYear());
+    setViewMonth(todayDate.getMonth());
+    setSelectedKey(todayKey);
+  };
+
+  const updateSettings = (patch: Partial<AppSettings>) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  };
+
+  const deleteSession = (id: string) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.filter((s) => s.id !== id),
+    }));
+  };
+
+  const addTag = () => {
+    const trimmed = newTagText.trim();
+    if (!trimmed || state.settings.tags.includes(trimmed)) return;
+    updateSettings({
+      tags: [...state.settings.tags, trimmed],
+      currentTag: trimmed,
+    });
+    setNewTagText('');
+  };
+
+  const removeTag = (tag: string) => {
+    if (state.settings.tags.length <= 1) return;
+    const nextTags = state.settings.tags.filter((t) => t !== tag);
+    updateSettings({
+      tags: nextTags,
+      currentTag: state.settings.currentTag === tag ? nextTags[0] : state.settings.currentTag,
+    });
+  };
+
+  // Warm Ceramic & Stationery Theme Tokens (Zero cold AI SaaS blue-slate!)
+  const panelClass = isDark ? 'panel-dark' : 'panel-light';
+  const wellClass = isDark ? 'well-dark' : 'well-light';
+  const subText = isDark ? 'text-[#b5a394]' : 'text-[#8c7766]';
+  const divider = isDark ? 'border-[#44372f]' : 'border-[#eadcc9]';
+  const chipBg = isDark
+    ? 'bg-[#352b25] hover:bg-[#41352e] text-[#f3e8db]'
+    : 'bg-[#f1e7d8] hover:bg-[#e8dac6] text-[#4b3a2f]';
+  const activeChip = isDark
+    ? 'bg-[#e68846]/25 text-[#f6b882] ring-1 ring-[#e68846]/55 font-medium'
+    : 'bg-[#f9e1c7] text-[#a85118] ring-1 ring-[#e68846]/55 font-medium';
+  const inputBg = isDark
+    ? 'bg-[#2c241f] border-[#4b3d35] text-[#f7efe4] focus:border-[#f09e5b]'
+    : 'bg-[#fffcf7] border-[#e2d2be] text-[#3f3027] focus:border-[#e68443]';
+  const accentMoney = isDark ? 'text-[#f6b479]' : 'text-[#cf6a29]';
+
+  // Soft watercolor-ceramic calendar tiles (parchment -> mint water -> warm apricot -> coral glow)
+  const getHeatClass = (earned: number) => {
+    if (earned <= 0) {
+      return isDark
+        ? 'bg-[#2e2621] text-[#8d7c6e]'
+        : 'bg-[#f4ece0] text-[#a59180]';
+    }
+    if (earned < hourlyRate * 0.35) {
+      return isDark
+        ? 'bg-[#334b49] text-[#c7eeea]'
+        : 'bg-[#ddf2ef] text-[#2c6d68]';
+    }
+    if (earned < hourlyRate * 0.85) {
+      return isDark
+        ? 'bg-[#5c3f2b] text-[#fde0be]'
+        : 'bg-[#fae2c3] text-[#8d4a1b]';
+    }
+    return isDark
+      ? 'bg-[#7d4733] text-[#ffece3]'
+      : 'bg-[#f5c09b] text-[#6e2e11] font-medium';
+  };
+
+  const selectedLabel = (() => {
+    const [, m, d] = selectedKey.split('-');
+    return `${Number(m)}月${Number(d)}日${isSelectedToday ? ' · 今天' : ''}`;
+  })();
+
+  const TABS: Array<{ id: CardTab; label: string; icon: React.ReactNode }> = [
+    { id: 'journal', label: '手账', icon: <BookOpen className="w-3.5 h-3.5" /> },
+    { id: 'skins', label: '猫猫', icon: <Cat className="w-3.5 h-3.5" /> },
+    { id: 'settings', label: '设置', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+  ];
+
+  return (
+    <div className={`${panelClass} w-[344px] h-[484px] rounded-[26px] p-3.5 flex flex-col select-none`}>
+      {/* Cozy Stationery Top Bar: Title + Warm Segmented Tabs */}
+      <div className="flex items-center justify-between gap-2 pb-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 pl-0.5">
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${
+              state.activeSession
+                ? 'bg-[#ea8442] shadow-[0_0_8px_rgba(234,132,66,0.75)] animate-pulse'
+                : isDark
+                  ? 'bg-[#6ec2bd]/70'
+                  : 'bg-[#6ec2bd]'
+            }`}
+          />
+          <span className="text-[13.5px] font-semibold tracking-tight">摸鱼手账</span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className={`flex items-center p-0.5 rounded-full ${wellClass}`}>
+            {TABS.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11.5px] flex items-center gap-1 transition cursor-pointer ${
+                    active
+                      ? isDark
+                        ? 'bg-[#46382f] text-[#fff6ea] shadow-xs font-medium'
+                        : 'bg-[#fffcf7] text-[#3f3027] shadow-xs font-medium'
+                      : `${subText} hover:opacity-90`
+                  }`}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className={`p-1.5 rounded-full transition cursor-pointer ${chipBg}`}
+              title="收起"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* TAB 1: COZY HAND-JOURNAL (Summary + Ceramic Heatmap Calendar + Daily Notes) */}
+      {activeTab === 'journal' && (
+        <div className="flex-1 flex flex-col min-h-0">
+          {/* Warm Linen Harvest Summary Ticket */}
+          <div className={`${wellClass} rounded-[18px] px-3.5 py-2.5 flex items-center justify-between shrink-0`}>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className={`text-[11px] ${subText}`}>今日小鱼干</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full tabular ${
+                    isDark ? 'bg-[#334b49] text-[#c7eeea]' : 'bg-[#ddf2ef] text-[#2c6d68]'
+                  }`}
+                  title="鱼缸收获：默认 1 条小鱼，今日满 ¥5 游来第 2 条金鱼，满 ¥15 游来第 3 条粉鱼"
+                >
+                  🐟 ×{harvestFishCount}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-0.5 mt-0.5">
+                <span className={`text-xs font-medium ${subText}`}>¥</span>
+                <span className="text-[26px] font-semibold tracking-tight tabular leading-none">
+                  {todayTotal.toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            <div className={`pl-3 border-l border-dashed ${divider} text-right`}>
+              <div className={`text-[11px] ${subText}`}>{viewMonth + 1}月攒下</div>
+              <div className={`text-sm font-semibold tabular mt-0.5 ${accentMoney}`}>
+                ¥ {monthEarned.toFixed(2)}
+              </div>
+              <div className={`text-[10.5px] ${subText}`}>
+                {activeDays}天 · ≈ {coffeeCount}杯咖啡
+              </div>
+            </div>
+          </div>
+
+          {/* Month Navigation */}
+          <div className="flex items-center justify-between mt-3 mb-1.5 shrink-0 px-0.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                className={`p-1 rounded-full transition cursor-pointer ${chipBg}`}
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-xs font-semibold tabular px-1.5">
+                {viewYear} 年 {viewMonth + 1} 月
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                className={`p-1 rounded-full transition cursor-pointer ${chipBg}`}
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className={`text-[11px] tabular ${subText}`}>时薪 ¥{hourlyRate.toFixed(0)}</span>
+              {selectedKey !== todayKey && (
+                <button
+                  type="button"
+                  onClick={jumpToday}
+                  className={`text-[10.5px] px-2 py-0.5 rounded-full transition cursor-pointer ${chipBg}`}
+                >
+                  回今天
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Weekday Labels */}
+          <div className={`grid grid-cols-7 gap-1 text-center text-[10.5px] ${subText} mb-1 shrink-0`}>
+            {WEEKDAYS.map((w) => (
+              <span key={w}>{w}</span>
+            ))}
+          </div>
+
+          {/* Soft Pebble Calendar Grid */}
+          <div className="grid grid-cols-7 gap-1 shrink-0">
+            {calendarCells.map((cell, idx) => {
+              if (!cell.day || !cell.key) {
+                return <div key={`empty-${idx}`} className="h-[34px]" />;
+              }
+              const info = dayMap.get(cell.key);
+              const earned = info?.earned || 0;
+              const isSelected = cell.key === selectedKey;
+              const isToday = cell.key === todayKey;
+
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  onClick={() => setSelectedKey(cell.key!)}
+                  className={`h-[34px] rounded-[11px] flex flex-col items-center justify-center leading-none transition cursor-pointer hover:scale-[1.04] ${getHeatClass(
+                    earned,
+                  )} ${
+                    isSelected
+                      ? 'ring-2 ring-[#e68443] shadow-xs'
+                      : isToday
+                        ? isDark
+                          ? 'ring-1 ring-[#b5a394]/60'
+                          : 'ring-1 ring-[#8c7766]/55'
+                        : ''
+                  }`}
+                >
+                  <span className="text-[11px] font-medium">{cell.day}</span>
+                  <span className="text-[9.5px] opacity-85 tabular mt-0.5">
+                    {earned >= 0.5 ? `¥${Math.round(earned)}` : earned > 0 ? '·' : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Selected Day Header */}
+          <div className={`flex items-center justify-between pt-2.5 mt-2.5 pb-1.5 border-t border-dashed ${divider} text-xs shrink-0 px-0.5`}>
+            <span className="font-semibold">{selectedLabel}</span>
+            <span className={`tabular text-[11px] ${subText}`}>
+              {selectedDayInfo.durationSec > 0
+                ? `${formatDuration(selectedDayInfo.durationSec)} · ¥${selectedDayInfo.earned.toFixed(2)}`
+                : '今天很安静'}
+            </span>
+          </div>
+
+          {/* Selected Day Session Notes */}
+          <div className="flex-1 overflow-y-auto thin-scroll space-y-1.5 pr-0.5 text-xs min-h-0">
+            {isSelectedToday && state.activeSession && (
+              <div
+                className={`flex items-center justify-between px-2.5 py-2 rounded-[14px] ${
+                  isDark
+                    ? 'bg-[#4f3625] border border-[#e68846]/40'
+                    : 'bg-[#fdecd8] border border-[#f0c093]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[#e68443] animate-pulse shrink-0" />
+                  <span className="font-medium truncate">{state.activeSession.tag}</span>
+                  <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatDuration(activeSec)}</span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={`font-semibold tabular ${accentMoney}`}>+¥{activeEarned.toFixed(2)}</span>
+                  <button
+                    type="button"
+                    onClick={onToggleFishing}
+                    className={`p-1 rounded-full transition cursor-pointer ${chipBg}`}
+                    title="歇会儿（结束本次摸鱼）"
+                  >
+                    <Pause className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {selectedSessions.map((s) => (
+              <div
+                key={s.id}
+                className={`group flex items-center justify-between px-2.5 py-1.5 rounded-[13px] ${wellClass}`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatTimeHM(s.start)}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10.5px] truncate ${
+                      isDark ? 'bg-[#3e332c] text-[#ebd8c3]' : 'bg-[#fffaf2] text-[#6d5441]'
+                    }`}
+                  >
+                    {s.tag}
+                  </span>
+                  <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatDuration(s.durationSec)}</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="font-semibold tabular">+¥{s.earned.toFixed(2)}</span>
+                  <button
+                    type="button"
+                    onClick={() => deleteSession(s.id)}
+                    className={`opacity-0 group-hover:opacity-100 p-1 rounded-full transition cursor-pointer hover:text-rose-500 ${subText}`}
+                    title="删掉这条"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {selectedSessions.length === 0 && !(isSelectedToday && state.activeSession) && (
+              <div className={`h-full flex flex-col items-center justify-center gap-2 py-3 ${subText}`}>
+                <span className="text-[11.5px]">
+                  {isSelectedToday ? '点一下小猫，开始今天的第一条鱼吧' : '这一天没有摸鱼记录'}
+                </span>
+                {isSelectedToday && (
+                  <button
+                    type="button"
+                    onClick={onToggleFishing}
+                    className={`px-3.5 py-1.5 rounded-full text-xs flex items-center gap-1.5 transition cursor-pointer ${activeChip}`}
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>开始摸鱼</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: COLLECTIBLE CAT STUDIO (6 Blind-Box Skins + Pet Size + Time-of-Day Lighting) */}
+      {activeTab === 'skins' && (
+        <div className="flex-1 overflow-y-auto thin-scroll space-y-3.5 pr-0.5 text-xs min-h-0">
+          {/* Blind-Box Skin Collection Grid */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="font-semibold">盲盒毛色图鉴</span>
+              <span className={`text-[11px] ${subText}`}>全部免费 · 点击即换</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {CAT_SKINS.map((s) => {
+                const active = (state.settings.skin || 'apricot') === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => updateSettings({ skin: s.id })}
+                    className={`p-2.5 rounded-[16px] flex items-center gap-2.5 text-left transition cursor-pointer ${
+                      active
+                        ? isDark
+                          ? 'bg-[#463428] ring-2 ring-[#e68846]'
+                          : 'bg-[#fff9f0] ring-2 ring-[#e68443] shadow-xs'
+                        : `${wellClass} hover:scale-[1.01]`
+                    }`}
+                  >
+                    {/* Cute Cat-Ear Mini Ceramic Badge */}
+                    <div className="relative w-9 h-9 shrink-0 flex items-center justify-center">
+                      <span
+                        className="w-8 h-8 rounded-full border-2 border-white/80 shadow-xs block"
+                        style={{
+                          background: `radial-gradient(circle at 30% 30%, ${s.swatch} 54%, ${s.accentSwatch} 55%)`,
+                        }}
+                      />
+                      {active && (
+                        <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#e68443] text-white flex items-center justify-center shadow-xs">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[12.5px] leading-tight">{s.name}</div>
+                      <div className={`text-[10.5px] mt-0.5 truncate ${subText}`}>{s.subtitle}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Pet Size Presets + Drag-Resize Hint */}
+          <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
+            <div className="flex items-center justify-between px-0.5">
+              <span className="font-semibold">桌宠大小</span>
+              <span className={`tabular text-[11px] font-medium ${accentMoney}`}>
+                {Math.round(currentScale * 100)}%
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {SCALE_PRESETS.map((p) => {
+                const isActive = Math.abs(currentScale - p.value) < 0.04;
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => updateSettings({ petScale: p.value })}
+                    className={`py-1.5 rounded-[12px] text-[11.5px] transition cursor-pointer ${
+                      isActive ? activeChip : chipBg
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className={`text-[10.5px] px-0.5 ${subText}`}>
+              提示：悬停小猫时，拖右下角小箭头也能自由无级放大缩小
+            </div>
+          </div>
+
+          {/* Time-of-Day Natural Lighting Switch */}
+          <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
+            <div className="flex items-center justify-between px-0.5">
+              <span className="font-semibold">鱼缸氛围灯光</span>
+              <span className={`text-[10.5px] ${subText}`}>
+                {lightingMode === 'auto' ? '跟随早/晚自然变光' : '全天晴日暖阳'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => updateSettings({ lightingMode: 'auto' })}
+                className={`py-2 px-2.5 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  lightingMode === 'auto' ? activeChip : chipBg
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>随时间柔光</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSettings({ lightingMode: 'sunlit' })}
+                className={`py-2 px-2.5 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  lightingMode === 'sunlit' ? activeChip : chipBg
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>恒定暖阳</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: MINIMAL PREFERENCES (Salary, Tags, Appearance, Sound, Boss Key) */}
+      {activeTab === 'settings' && (
+        <div className="flex-1 overflow-y-auto thin-scroll space-y-3.5 pr-0.5 text-xs min-h-0">
+          {/* Salary Conversion */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="font-semibold">薪资换算</span>
+              <span className={`tabular font-medium ${accentMoney}`}>≈ ¥{hourlyRate.toFixed(2)} / 小时</span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['monthly', '月薪'],
+                  ['daily', '日薪'],
+                  ['hourly', '时薪'],
+                ] as Array<[SalaryMode, string]>
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => updateSettings({ salaryMode: mode })}
+                  className={`py-1.5 rounded-[12px] transition cursor-pointer ${
+                    state.settings.salaryMode === mode ? activeChip : chipBg
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <label className="flex flex-col gap-1">
+                <span className={`text-[10.5px] ${subText}`}>金额 (¥)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={state.settings.salaryAmount}
+                  onChange={(e) => updateSettings({ salaryAmount: Math.max(0, Number(e.target.value) || 0) })}
+                  className={`px-2.5 py-1.5 rounded-[12px] border outline-none tabular ${inputBg}`}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className={`text-[10.5px] ${subText}`}>月计薪天</span>
+                <input
+                  type="number"
+                  step="0.25"
+                  min={1}
+                  max={31}
+                  value={state.settings.workDaysPerMonth}
+                  onChange={(e) =>
+                    updateSettings({ workDaysPerMonth: Math.max(1, Number(e.target.value) || 21.75) })
+                  }
+                  className={`px-2.5 py-1.5 rounded-[12px] border outline-none tabular ${inputBg}`}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className={`text-[10.5px] ${subText}`}>日工时(h)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={1}
+                  max={24}
+                  value={state.settings.workHoursPerDay}
+                  onChange={(e) =>
+                    updateSettings({ workHoursPerDay: Math.max(1, Number(e.target.value) || 8) })
+                  }
+                  className={`px-2.5 py-1.5 rounded-[12px] border outline-none tabular ${inputBg}`}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Slacking Tags */}
+          <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
+            <div className="font-semibold px-0.5">摸鱼姿势标签</div>
+            <div className="flex flex-wrap gap-1.5">
+              {state.settings.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${
+                    state.settings.currentTag === tag ? activeChip : chipBg
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ currentTag: tag })}
+                    className="cursor-pointer"
+                  >
+                    {tag}
+                  </button>
+                  {state.settings.tags.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tag)}
+                      className="opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                placeholder="新增标签，如 刷手机"
+                maxLength={10}
+                value={newTagText}
+                onChange={(e) => setNewTagText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addTag()}
+                className={`flex-1 px-2.5 py-1.5 rounded-[12px] border outline-none ${inputBg}`}
+              />
+              <button
+                type="button"
+                onClick={addTag}
+                className={`px-2.5 rounded-[12px] transition cursor-pointer flex items-center gap-1 ${chipBg}`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Desktop & Theme Preferences */}
+          <div className={`pt-3 border-t border-dashed ${divider} space-y-2`}>
+            <div className="font-semibold px-0.5">手账纸色与桌面</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => updateSettings({ theme: isDark ? 'light' : 'dark' })}
+                className={`py-2 px-2.5 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${chipBg}`}
+              >
+                {isDark ? <Moon className="w-3.5 h-3.5 text-[#f3b679]" /> : <Sun className="w-3.5 h-3.5 text-[#e68443]" />}
+                <span>{isDark ? '可可夜读' : '奶油手账'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateSettings({ alwaysOnTop: !state.settings.alwaysOnTop })}
+                className={`py-2 px-2.5 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  state.settings.alwaysOnTop ? activeChip : chipBg
+                }`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                <span>{state.settings.alwaysOnTop ? '始终置顶' : '取消置顶'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateSettings({ showMoneyAlways: !(state.settings.showMoneyAlways ?? true) })}
+                className={`col-span-2 py-2 px-3 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  !(state.settings.showMoneyAlways ?? true) ? activeChip : chipBg
+                }`}
+              >
+                {(state.settings.showMoneyAlways ?? true) ? (
+                  <>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>桌面金额常显（点击切为仅悬停显示）</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>平时隐藏金额（悬停小猫才显示）</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateSettings({ soundEnabled: !(state.settings.soundEnabled ?? false) })}
+                className={`col-span-2 py-2 px-3 rounded-[13px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  state.settings.soundEnabled ? activeChip : chipBg
+                }`}
+              >
+                {state.settings.soundEnabled ? (
+                  <>
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>轻音效已开（水滴 / 逗鱼 / 摸头声）</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="w-3.5 h-3.5" />
+                    <span>轻音效静音（办公防社死 · 点击开启）</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className={`flex items-center justify-between px-3 py-2 rounded-[13px] ${wellClass}`}>
+              <span className={subText}>老板键一键隐身</span>
+              <span className="font-mono font-semibold">{state.settings.bossKey}</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
