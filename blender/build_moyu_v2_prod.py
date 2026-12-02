@@ -6,9 +6,8 @@ import json
 import struct
 from mathutils import Vector, Matrix, Euler
 
-PROJECT_DIR = r"d:\ai应用\摸鱼计时器\blender"
-EXPORT_DIR = r"d:\ai应用\摸鱼计时器\public\models"
-ARTIFACT_DIR = r"C:\Users\Aurelius\.gemini\antigravity\brain\4fd80026-0da5-462c-bc37-2a2e454f6fed"
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+EXPORT_DIR = os.path.abspath(os.path.join(PROJECT_DIR, "..", "public", "models"))
 os.makedirs(PROJECT_DIR, exist_ok=True)
 os.makedirs(os.path.join(PROJECT_DIR, "textures"), exist_ok=True)
 os.makedirs(EXPORT_DIR, exist_ok=True)

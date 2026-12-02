@@ -9,10 +9,13 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Blender backups & intermediate prototype files
+# Local Windows convenience launchers
+启动摸鱼小猫.bat
+启动摸鱼小猫.vbs
+
+# Blender binary & prototype files (reproducible via blender/build_moyu_v2_prod.py)
+blender/*.blend
 blender/*.blend1
-blender/moyu_cat_bowl.blend
-blender/moyu_cat_v2_remesh.blend
 blender/build_moyu_scene.py
 blender/build_moyu_v2_sculpt.py
 assets/
