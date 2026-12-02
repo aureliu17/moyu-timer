@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "极简 3D 治愈桌宠摸鱼计时器",
-  "author": "guozhicong17",
+  "author": "aureliu17",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/guozhicong17/moyu-timer.git"
+    "url": "https://github.com/aureliu17/moyu-timer.git"
   },
   "main": "electron/main.cjs",
   "scripts": {
