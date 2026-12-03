@@ -9,7 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aureliu17/moyu-timer/releases/latest"><strong>⬇️ 直接下载 Windows 绿色便携版 (.exe)</strong></a>
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe"><strong>⬇️ 一键直接下载 Windows 绿色便携版 (.exe)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest">查看所有版本</a>
 </p>
 
 ---
@@ -24,7 +26,8 @@
 
 ## 直接下载使用（Windows）
 
-前往 [**Releases 最新版本页**](https://github.com/aureliu17/moyu-timer/releases/latest) 下载 `摸鱼小猫-绿色便携版.exe`，无需安装、双击即可直接运行。
+- **点此直接下载**：[Moyu-Timer-win-portable.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe)（免安装，双击即可运行）
+- **版本说明页**：[GitHub Releases](https://github.com/aureliu17/moyu-timer/releases/latest)
 
 ---
 
