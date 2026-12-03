@@ -22,6 +22,12 @@
   "build": {
     "appId": "com.moyu.timer",
     "productName": "摸鱼小猫",
+    "compression": "maximum",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "afterPack": "scripts/afterPack.cjs",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -30,6 +36,7 @@
       "dist/**/*",
       "electron/**/*",
       "package.json",
+      "!dist/**/*.map",
       "!node_modules/**/*"
     ],
     "asar": true,

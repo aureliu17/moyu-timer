@@ -1,46 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 
-const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
-const MINUTE_CHIPS = ['00', '15', '30', '45'];
+type Segment = 'hour' | 'minute';
 
-/**
- * Parses flexible user time input such as "9", "930", "09:30", "18：15", "18.45".
- */
-export function parseFlexibleTime(raw: string): string | null {
-  const cleaned = raw.trim().replace(/[：.。]/g, ':').replace(/\s+/g, '');
-  if (!cleaned) return null;
-
-  let h = NaN;
-  let m = NaN;
-
-  if (cleaned.includes(':')) {
-    const [hs, ms] = cleaned.split(':');
-    if (hs === '' || ms === undefined) return null;
-    h = Number(hs);
-    m = ms === '' ? 0 : Number(ms);
-  } else if (/^\d{1,2}$/.test(cleaned)) {
-    h = Number(cleaned);
-    m = 0;
-  } else if (/^\d{3}$/.test(cleaned)) {
-    h = Number(cleaned.slice(0, 1));
-    m = Number(cleaned.slice(1));
-  } else if (/^\d{4}$/.test(cleaned)) {
-    h = Number(cleaned.slice(0, 2));
-    m = Number(cleaned.slice(2));
-  } else {
-    return null;
-  }
-
-  if (!Number.isInteger(h) || !Number.isInteger(m)) return null;
-  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+function splitHM(value: string): [number, number] {
+  const [hs, ms] = (value || '09:00').split(':');
+  const h = Number(hs);
+  const m = Number(ms);
+  return [
+    Number.isInteger(h) && h >= 0 && h <= 23 ? h : 9,
+    Number.isInteger(m) && m >= 0 && m <= 59 ? m : 0,
+  ];
 }
 
-function stepMinutes(value: string, deltaMin: number): string {
-  const parsed = parseFlexibleTime(value) || '09:00';
-  const [h, m] = parsed.split(':').map(Number);
-  const total = (((h * 60 + m + deltaMin) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+function formatHM(h: number, m: number): string {
+  const hh = ((h % 24) + 24) % 24;
+  const mm = ((m % 60) + 60) % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 interface TimePickerPillProps {
@@ -48,184 +24,324 @@ interface TimePickerPillProps {
   onChange: (next: string) => void;
   ariaLabel: string;
   isDark: boolean;
-  popoverAlign?: 'center' | 'right';
 }
 
+/**
+ * Apple HIG / Adobe React Aria TimeField segmented time input:
+ * - Zero popups: Hour & Minute are individually focusable spinbutton segments.
+ * - Direct numeric typing with smart auto-advance (e.g. typing "1830" or "930").
+ * - ArrowUp/Down, focused wheel scroll, and compact macOS-style stepper (Shift accelerates).
+ */
 export const TimePickerPill: React.FC<TimePickerPillProps> = ({
   value,
   onChange,
   ariaLabel,
   isDark,
-  popoverAlign = 'right',
 }) => {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(value);
+  const [hour, minute] = splitHM(value);
+  const hmRef = useRef<[number, number]>([hour, minute]);
+  hmRef.current = [hour, minute];
+  const [activeSeg, setActiveSeg] = useState<Segment | null>(null);
+  const lastSegRef = useRef<Segment>('hour');
   const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const hourRef = useRef<HTMLSpanElement>(null);
+  const minRef = useRef<HTMLSpanElement>(null);
 
+  // Per-segment numeric type-ahead buffer (cleared on segment switch, blur, or brief pause)
+  const bufRef = useRef<{ seg: Segment; digit: number; ts: number } | null>(null);
+
+  const commit = useCallback(
+    (nextH: number, nextM: number) => {
+      const hh = ((nextH % 24) + 24) % 24;
+      const mm = ((nextM % 60) + 60) % 60;
+      hmRef.current = [hh, mm];
+      const formatted = formatHM(hh, mm);
+      if (formatted !== value) onChange(formatted);
+    },
+    [value, onChange],
+  );
+
+  const focusSegment = useCallback((seg: Segment) => {
+    bufRef.current = null;
+    lastSegRef.current = seg;
+    if (seg === 'hour') hourRef.current?.focus();
+    else minRef.current?.focus();
+  }, []);
+
+  const stepSegment = useCallback(
+    (seg: Segment, dir: 1 | -1, accelerated: boolean) => {
+      bufRef.current = null;
+      const [curH, curM] = hmRef.current;
+      if (seg === 'hour') {
+        const delta = accelerated ? 3 : 1;
+        commit(curH + dir * delta, curM);
+      } else {
+        const delta = accelerated ? 15 : 5;
+        const nextTotal = ((curM + dir * delta) % 60 + 60) % 60;
+        // Snap neatly to step grid when stepping
+        const snapped =
+          dir > 0
+            ? curM % delta === 0
+              ? nextTotal
+              : (Math.ceil(curM / delta) * delta) % 60
+            : curM % delta === 0
+              ? nextTotal
+              : (Math.floor(curM / delta) * delta + 60) % 60;
+        commit(curH, snapped);
+      }
+    },
+    [commit],
+  );
+
+  // Wheel adjusts ONLY while a segment is focused so normal Settings page scrolling is never hijacked
   useEffect(() => {
-    setDraft(value);
-  }, [value]);
+    const el = containerRef.current;
+    if (!el || !activeSeg) return;
 
-  const commitDraft = (text: string) => {
-    const normalized = parseFlexibleTime(text);
-    if (normalized) {
-      setDraft(normalized);
-      if (normalized !== value) onChange(normalized);
-    } else {
-      setDraft(value);
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const dir: 1 | -1 = e.deltaY < 0 ? 1 : -1;
+      stepSegment(activeSeg, dir, e.shiftKey);
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [activeSeg, stepSegment]);
+
+  const handleSegmentKeyDown = (seg: Segment, e: React.KeyboardEvent<HTMLSpanElement>) => {
+    const [curH, curM] = hmRef.current;
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (seg === 'minute' && !e.shiftKey) {
+        bufRef.current = null;
+        commit(curH, curM + 1);
+      } else {
+        stepSegment(seg, 1, e.shiftKey);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (seg === 'minute' && !e.shiftKey) {
+        bufRef.current = null;
+        commit(curH, curM - 1);
+      } else {
+        stepSegment(seg, -1, e.shiftKey);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowRight' || e.key === ':') {
+      if (seg === 'hour') {
+        e.preventDefault();
+        focusSegment('minute');
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+      if (seg === 'minute') {
+        e.preventDefault();
+        focusSegment('hour');
+      }
+      return;
+    }
+
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      bufRef.current = null;
+      if (seg === 'hour') {
+        commit(0, curM);
+      } else if (curM !== 0) {
+        commit(curH, 0);
+      } else {
+        focusSegment('hour');
+      }
+      return;
+    }
+
+    if (e.key === 'Escape' || e.key === 'Enter') {
+      e.preventDefault();
+      bufRef.current = null;
+      (e.currentTarget as HTMLElement).blur();
+      return;
+    }
+
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      const d = Number(e.key);
+      const now = Date.now();
+      const prev =
+        bufRef.current && bufRef.current.seg === seg && now - bufRef.current.ts < 1000
+          ? bufRef.current.digit
+          : null;
+
+      if (seg === 'hour') {
+        if (prev !== null) {
+          const combined = prev * 10 + d;
+          bufRef.current = null;
+          if (combined <= 23) {
+            commit(combined, curM);
+            focusSegment('minute');
+          } else {
+            commit(d, curM);
+            if (d >= 3) focusSegment('minute');
+            else bufRef.current = { seg: 'hour', digit: d, ts: now };
+          }
+        } else {
+          commit(d, curM);
+          if (d >= 3) {
+            bufRef.current = null;
+            focusSegment('minute');
+          } else {
+            bufRef.current = { seg: 'hour', digit: d, ts: now };
+          }
+        }
+      } else {
+        if (prev !== null) {
+          const combined = prev * 10 + d;
+          bufRef.current = null;
+          if (combined <= 59) {
+            commit(curH, combined);
+          } else {
+            commit(curH, d);
+            if (d <= 5) bufRef.current = { seg: 'minute', digit: d, ts: now };
+          }
+        } else {
+          commit(curH, d);
+          if (d >= 6) {
+            bufRef.current = null;
+          } else {
+            bufRef.current = { seg: 'minute', digit: d, ts: now };
+          }
+        }
+      }
     }
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        commitDraft(draft);
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDraft(value);
-        setOpen(false);
-        inputRef.current?.blur();
-      }
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open, draft, value]);
-
-  const [curHour, curMin] = (parseFlexibleTime(value) || '09:00').split(':');
-
-  const pickHour = (h: string) => {
-    const next = `${h}:${curMin}`;
-    setDraft(next);
-    onChange(next);
+  const handleStepperClick = (dir: 1 | -1, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const targetSeg = activeSeg ?? lastSegRef.current;
+    if (!activeSeg) {
+      focusSegment(targetSeg);
+    }
+    stepSegment(targetSeg, dir, e.shiftKey);
   };
 
-  const pickMinute = (m: string) => {
-    const next = `${curHour}:${m}`;
-    setDraft(next);
-    onChange(next);
-    setOpen(false);
-    inputRef.current?.blur();
-  };
+  const isFocused = activeSeg !== null;
 
-  const pillStyle = isDark
-    ? open
-      ? 'bg-[#3b2e26] border-[#f09e5b] text-[#fff6ea] ring-2 ring-[#e68846]/25 selection:bg-[#e68846]/45 selection:text-[#fff6ea]'
-      : 'bg-[#2c241f] border-[#4b3d35] text-[#f7efe4] hover:border-[#6e594c] selection:bg-[#e68846]/45 selection:text-[#fff6ea]'
-    : open
-      ? 'bg-[#fffcf7] border-[#e68443] text-[#3f3027] ring-2 ring-[#e68443]/20 selection:bg-[#f7d4b2] selection:text-[#3f3027]'
-      : 'bg-[#fffcf7] border-[#e2d2be] text-[#3f3027] hover:border-[#d4bca0] selection:bg-[#f7d4b2] selection:text-[#3f3027]';
+  const pillClass = isDark
+    ? isFocused
+      ? 'bg-[#362b24] border-[#f09e5b] text-[#fff6ea] ring-2 ring-[#e68846]/25'
+      : 'bg-[#2c241f] border-[#4b3d35] text-[#f7efe4] hover:border-[#6e594c]'
+    : isFocused
+      ? 'bg-[#fffcf7] border-[#e68443] text-[#3f3027] ring-2 ring-[#e68443]/20'
+      : 'bg-[#fffcf7] border-[#e2d2be] text-[#3f3027] hover:border-[#d4bca0]';
 
-  const popoverStyle = isDark
-    ? 'bg-[#2b231e] border border-[#4a3c34] text-[#f4eadf] shadow-[0_12px_28px_rgba(0,0,0,0.48)]'
-    : 'bg-[#fffaf2] border border-[#e6d6c2] text-[#3f3027] shadow-[0_12px_28px_rgba(92,64,42,0.16)]';
+  const segActiveClass = isDark
+    ? 'bg-[#e68846]/35 text-[#ffd9b5]'
+    : 'bg-[#f8dec1] text-[#9b4812]';
 
-  const itemIdle = isDark
-    ? 'hover:bg-[#3e322b] text-[#d8c7b8]'
-    : 'hover:bg-[#f2e7d7] text-[#5e4b3d]';
+  const segIdleClass = isDark
+    ? 'hover:bg-[#3f332c]'
+    : 'hover:bg-[#f3e8d8]';
 
-  const itemActive = isDark
-    ? 'bg-[#e68846]/30 text-[#ffd2a6] ring-1 ring-[#e68846]/65 font-semibold'
-    : 'bg-[#f9e1c7] text-[#a85118] ring-1 ring-[#e68443]/55 font-semibold';
-
-  const subText = isDark ? 'text-[#a69485]' : 'text-[#96816f]';
-  const divider = isDark ? 'border-[#44372f]' : 'border-[#eadcc9]';
+  const stepperDivider = isDark ? 'border-[#463931]' : 'border-[#eadcc9]';
+  const stepperHover = isDark ? 'hover:bg-[#463830] text-[#c7b5a5]' : 'hover:bg-[#f2e6d5] text-[#8c7766]';
 
   return (
-    <div ref={containerRef} className="relative inline-flex items-center">
-      <input
-        ref={inputRef}
-        type="text"
-        inputMode="numeric"
-        maxLength={5}
-        aria-label={ariaLabel}
-        value={draft}
-        onFocus={(e) => {
-          setOpen(true);
-          e.currentTarget.select();
-        }}
-        onBlur={() => {
-          commitDraft(draft);
-          setOpen(false);
-        }}
-        onClick={() => setOpen(true)}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commitDraft(draft);
-            setOpen(false);
-            e.currentTarget.blur();
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            const next = stepMinutes(draft, 15);
-            setDraft(next);
-            onChange(next);
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            const next = stepMinutes(draft, -15);
-            setDraft(next);
-            onChange(next);
-          }
-        }}
-        className={`w-[58px] px-2 py-1 rounded-[10px] border outline-none text-center text-[11.5px] font-medium tabular transition cursor-pointer ${pillStyle}`}
-      />
-
-      {open && (
-        <div
-          onMouseDown={(e) => e.preventDefault()}
-          className={`absolute top-full mt-1.5 z-50 w-[212px] rounded-[16px] p-2.5 ${popoverStyle} ${
-            popoverAlign === 'center' ? 'left-1/2 -translate-x-1/2' : 'right-0'
+    <div
+      ref={containerRef}
+      role="group"
+      aria-label={ariaLabel}
+      onClick={(e) => {
+        if (e.target === containerRef.current) focusSegment('hour');
+      }}
+      className={`group/tp inline-flex items-center rounded-[10px] border transition select-none ${pillClass}`}
+    >
+      <div className="inline-flex items-center px-1.5 py-0.5 text-[11.5px] font-medium tabular leading-none">
+        <span
+          ref={hourRef}
+          role="spinbutton"
+          tabIndex={0}
+          aria-label={`${ariaLabel}小时`}
+          aria-valuemin={0}
+          aria-valuemax={23}
+          aria-valuenow={hour}
+          onFocus={() => {
+            bufRef.current = null;
+            lastSegRef.current = 'hour';
+            setActiveSeg('hour');
+          }}
+          onBlur={() => {
+            bufRef.current = null;
+            setActiveSeg((prev) => (prev === 'hour' ? null : prev));
+          }}
+          onKeyDown={(e) => handleSegmentKeyDown('hour', e)}
+          className={`px-1 py-0.5 rounded-[5px] outline-none cursor-text transition-colors ${
+            activeSeg === 'hour' ? segActiveClass : segIdleClass
           }`}
         >
-          <div className="grid grid-cols-6 gap-1">
-            {HOURS.map((h) => {
-              const active = h === curHour;
-              return (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => pickHour(h)}
-                  className={`h-[24px] rounded-[8px] text-[11px] tabular transition cursor-pointer ${
-                    active ? itemActive : itemIdle
-                  }`}
-                >
-                  {h}
-                </button>
-              );
-            })}
-          </div>
+          {String(hour).padStart(2, '0')}
+        </span>
 
-          <div className={`mt-2 pt-2 border-t border-dashed ${divider} flex items-center justify-between gap-1`}>
-            <span className={`text-[10px] font-medium shrink-0 ${subText}`}>分钟</span>
-            <div className="grid grid-cols-4 gap-1 flex-1 max-w-[152px]">
-              {MINUTE_CHIPS.map((m) => {
-                const active = m === curMin;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => pickMinute(m)}
-                    className={`h-[24px] rounded-[8px] text-[11px] tabular transition cursor-pointer ${
-                      active ? itemActive : itemIdle
-                    }`}
-                  >
-                    :{m}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+        <span className="opacity-55 px-[1px] pointer-events-none">:</span>
+
+        <span
+          ref={minRef}
+          role="spinbutton"
+          tabIndex={0}
+          aria-label={`${ariaLabel}分钟`}
+          aria-valuemin={0}
+          aria-valuemax={59}
+          aria-valuenow={minute}
+          onFocus={() => {
+            bufRef.current = null;
+            lastSegRef.current = 'minute';
+            setActiveSeg('minute');
+          }}
+          onBlur={() => {
+            bufRef.current = null;
+            setActiveSeg((prev) => (prev === 'minute' ? null : prev));
+          }}
+          onKeyDown={(e) => handleSegmentKeyDown('minute', e)}
+          className={`px-1 py-0.5 rounded-[5px] outline-none cursor-text transition-colors ${
+            activeSeg === 'minute' ? segActiveClass : segIdleClass
+          }`}
+        >
+          {String(minute).padStart(2, '0')}
+        </span>
+      </div>
+
+      {/* Compact macOS-style adjacent stepper (does not steal segment focus!) */}
+      <div
+        className={`flex flex-col border-l ${stepperDivider} transition-opacity ${
+          isFocused ? 'opacity-100' : 'opacity-55 group-hover/tp:opacity-100'
+        }`}
+      >
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={`${ariaLabel}增加`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => handleStepperClick(1, e)}
+          className={`px-1 h-[12px] flex items-center justify-center rounded-tr-[9px] cursor-pointer transition-colors ${stepperHover}`}
+        >
+          <ChevronUp className="w-2.5 h-2.5 stroke-[2.5]" />
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={`${ariaLabel}减少`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => handleStepperClick(-1, e)}
+          className={`px-1 h-[12px] flex items-center justify-center rounded-br-[9px] cursor-pointer transition-colors ${stepperHover}`}
+        >
+          <ChevronDown className="w-2.5 h-2.5 stroke-[2.5]" />
+        </button>
+      </div>
     </div>
   );
 };

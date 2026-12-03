@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Cat,
@@ -8,11 +8,13 @@ import {
   Eye,
   EyeOff,
   HelpCircle,
+  ImageDown,
   Moon,
   Pause,
   Pin,
   Play,
   Plus,
+  Power,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -29,6 +31,7 @@ import {
   formatDuration,
   formatSignedMoney,
   formatTimeHM,
+  getHarvestFishCount,
   getHourlyRate,
   getMonthTotals,
   getSessionKind,
@@ -37,8 +40,8 @@ import {
   isOvertimeNow,
   toDateKey,
 } from '../store';
-import { getHarvestFishCount } from './MoyuPetScene';
 import { TimePickerPill } from './TimePickerPill';
+import { renderMonthShareCardDataUrl } from '../shareCard';
 
 interface CalendarLedgerCardProps {
   state: AppState;
@@ -58,6 +61,42 @@ const SCALE_PRESETS = [
   { label: '超大', value: 1.4 },
 ];
 
+/**
+ * Converts a KeyboardEvent into an Electron Accelerator string (e.g. "Alt+M", "Ctrl+Shift+H").
+ * Uses `e.code` so Chinese IME or CapsLock never corrupts shortcut recording.
+ */
+function keyEventToAccelerator(e: KeyboardEvent): string | null {
+  const mods: string[] = [];
+  if (e.ctrlKey || e.metaKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (mods.length === 0) return null;
+
+  const code = e.code || '';
+  if (
+    code.startsWith('Control') ||
+    code.startsWith('Alt') ||
+    code.startsWith('Shift') ||
+    code.startsWith('Meta')
+  ) {
+    return null;
+  }
+
+  let mainKey: string | null = null;
+  if (/^Key[A-Z]$/.test(code)) mainKey = code.slice(3);
+  else if (/^Digit[0-9]$/.test(code)) mainKey = code.slice(5);
+  else if (/^F([1-9]|1[0-2])$/.test(code)) mainKey = code;
+  else if (code === 'Space') mainKey = 'Space';
+  else if (code === 'Backquote') mainKey = '`';
+  else if (code === 'Minus') mainKey = '-';
+  else if (code === 'Equal') mainKey = '=';
+  else if (code === 'BracketLeft') mainKey = '[';
+  else if (code === 'BracketRight') mainKey = ']';
+
+  if (!mainKey) return null;
+  return [...mods, mainKey].join('+');
+}
+
 export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   state,
   nowMs,
@@ -75,6 +114,92 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const [viewMonth, setViewMonth] = useState(todayDate.getMonth());
   const [selectedKey, setSelectedKey] = useState(todayKey);
   const [newTagText, setNewTagText] = useState('');
+  const [recordingBossKey, setRecordingBossKey] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
+  const bossBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      window.moyuAPI?.setBossKeyPaused(false);
+    };
+  }, []);
+
+  // Stop boss-key recording if user leaves Settings tab
+  useEffect(() => {
+    if (activeTab !== 'settings' && recordingBossKey) {
+      setRecordingBossKey(false);
+      window.moyuAPI?.setBossKeyPaused(false);
+    }
+  }, [activeTab, recordingBossKey]);
+
+  // Capture custom boss-key combination while recording
+  useEffect(() => {
+    if (!recordingBossKey) return;
+    window.moyuAPI?.setBossKeyPaused(true);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setRecordingBossKey(false);
+        window.moyuAPI?.setBossKeyPaused(false);
+        return;
+      }
+      const acc = keyEventToAccelerator(e);
+      if (acc) {
+        onUpdateState((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, bossKey: acc },
+        }));
+        setRecordingBossKey(false);
+        window.moyuAPI?.setBossKeyPaused(false);
+      }
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (bossBtnRef.current && !bossBtnRef.current.contains(e.target as Node)) {
+        setRecordingBossKey(false);
+        window.moyuAPI?.setBossKeyPaused(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [recordingBossKey, onUpdateState]);
+
+  const handleExportShareCard = async () => {
+    const dataUrl = renderMonthShareCardDataUrl({
+      state,
+      year: viewYear,
+      monthZeroBased: viewMonth,
+      nowMs,
+    });
+    const fileName = `摸鱼手账-${viewYear}-${String(viewMonth + 1).padStart(2, '0')}.png`;
+
+    let label = '已存图';
+    if (window.moyuAPI) {
+      const res = await window.moyuAPI.saveShareCard(dataUrl, fileName);
+      label = res.savedPath ? '已存图' : res.copied ? '已复制' : '已生成';
+    } else {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = fileName;
+      a.click();
+    }
+
+    setShareFeedback(label);
+    if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+    shareTimerRef.current = window.setTimeout(() => {
+      setShareFeedback(null);
+      shareTimerRef.current = null;
+    }, 1900);
+  };
 
   const { dayMap, monthEarned, activeDays } = useMemo(
     () => getMonthTotals(state, viewYear, viewMonth, nowMs),
@@ -224,7 +349,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   ];
 
   return (
-    <div className={`${panelClass} w-[344px] h-[484px] rounded-[26px] p-3.5 flex flex-col select-none`}>
+    <div className={`${panelClass} w-[344px] h-[536px] rounded-[26px] p-3.5 flex flex-col select-none`}>
       {/* Cozy Stationery Top Bar: Title + Warm Segmented Tabs */}
       <div className="flex items-center justify-between gap-1.5 pb-2.5 shrink-0">
         <div className="flex items-center gap-1.5 pl-0.5 shrink-0 whitespace-nowrap">
@@ -313,11 +438,11 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         </div>
       )}
 
-      {/* TAB 1: COZY HAND-JOURNAL (Summary + Ceramic Heatmap Calendar + Daily Notes) */}
+      {/* TAB 1: COZY HAND-JOURNAL (Unified smooth scroll + sticky selected-day header!) */}
       {!showGuide && activeTab === 'journal' && (
-        <div className="flex-1 flex flex-col min-h-0">
+        <div className="flex-1 overflow-y-auto thin-scroll pr-0.5 min-h-0">
           {/* Warm Linen Harvest Summary Ticket */}
-          <div className={`${wellClass} rounded-[18px] px-3.5 py-2.5 flex items-center justify-between shrink-0`}>
+          <div className={`${wellClass} rounded-[18px] px-3.5 py-2 flex items-center justify-between`}>
             <div>
               <div className="flex items-center gap-1.5">
                 <span className={`text-[11px] ${subText}`}>今日小鱼干</span>
@@ -333,7 +458,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                 <span className={`text-xs font-medium ${isTodayNegative ? overtimeMoney : subText}`}>
                   {isTodayNegative ? '-¥' : '¥'}
                 </span>
-                <span className="text-[26px] font-semibold tracking-tight tabular leading-none">
+                <span className="text-[24px] font-semibold tracking-tight tabular leading-none">
                   {Math.abs(todayTotal).toFixed(2)}
                 </span>
               </div>
@@ -355,7 +480,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
           </div>
 
           {/* Month Navigation */}
-          <div className="flex items-center justify-between mt-3 mb-1.5 shrink-0 px-0.5">
+          <div className="flex items-center justify-between mt-2.5 mb-1 px-0.5">
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -387,21 +512,38 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   回今天
                 </button>
               )}
+              <button
+                type="button"
+                aria-label="生成手账分享图"
+                onClick={handleExportShareCard}
+                className={`px-1.5 py-0.5 rounded-full text-[10.5px] flex items-center gap-1 transition cursor-pointer ${
+                  shareFeedback ? activeChip : chipBg
+                }`}
+              >
+                {shareFeedback ? (
+                  <>
+                    <Check className="w-3 h-3" />
+                    <span>{shareFeedback}</span>
+                  </>
+                ) : (
+                  <ImageDown className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
           </div>
 
           {/* Weekday Labels */}
-          <div className={`grid grid-cols-7 gap-1 text-center text-[10.5px] ${subText} mb-1 shrink-0`}>
+          <div className={`grid grid-cols-7 gap-1 text-center text-[10.5px] ${subText} mb-1 px-0.5`}>
             {WEEKDAYS.map((w) => (
               <span key={w}>{w}</span>
             ))}
           </div>
 
           {/* Soft Pebble Calendar Grid */}
-          <div className="grid grid-cols-7 gap-1 shrink-0">
+          <div className="grid grid-cols-7 gap-1 px-0.5">
             {calendarCells.map((cell, idx) => {
               if (!cell.day || !cell.key) {
-                return <div key={`empty-${idx}`} className="h-[34px]" />;
+                return <div key={`empty-${idx}`} className="h-[31px]" />;
               }
               const info = dayMap.get(cell.key);
               const earned = info?.earned || 0;
@@ -413,7 +555,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   key={cell.key}
                   type="button"
                   onClick={() => setSelectedKey(cell.key!)}
-                  className={`h-[34px] rounded-[11px] flex flex-col items-center justify-center leading-none transition cursor-pointer hover:scale-[1.04] ${getHeatClass(
+                  className={`h-[31px] rounded-[10px] flex flex-col items-center justify-center leading-none transition cursor-pointer hover:scale-[1.04] ${getHeatClass(
                     earned,
                   )} ${
                     isSelected
@@ -426,7 +568,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   }`}
                 >
                   <span className="text-[11px] font-medium">{cell.day}</span>
-                  <span className="text-[9.5px] opacity-85 tabular mt-0.5">
+                  <span className="text-[9px] opacity-85 tabular mt-0.5">
                     {earned <= -0.5
                       ? `-¥${Math.round(Math.abs(earned))}`
                       : earned < -0.004
@@ -442,8 +584,15 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             })}
           </div>
 
-          {/* Selected Day Header */}
-          <div className={`flex items-center justify-between pt-2.5 mt-2.5 pb-1.5 border-t border-dashed ${divider} text-xs shrink-0 px-0.5`}>
+          {/* Hairline divider above sticky day header */}
+          <div className={`border-t border-dashed ${divider} mt-2.5`} />
+
+          {/* Sticky Selected Day Header (stays pinned cleanly when scrolling long daily logs!) */}
+          <div
+            className={`sticky top-0 z-10 flex items-center justify-between py-2 px-0.5 text-xs ${
+              isDark ? 'bg-[#261f1b]' : 'bg-[#fcf7ef]'
+            }`}
+          >
             <span className="font-semibold">{selectedLabel}</span>
             <span className={`tabular text-[11px] ${selectedDayInfo.earned < -0.004 ? overtimeMoney : subText}`}>
               {selectedDayInfo.durationSec > 0
@@ -452,8 +601,8 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             </span>
           </div>
 
-          {/* Selected Day Session Notes */}
-          <div className="flex-1 overflow-y-auto thin-scroll space-y-1.5 pr-0.5 text-xs min-h-0">
+          {/* Selected Day Session Notes (flows naturally with full card viewport on scroll!) */}
+          <div className="space-y-1.5 text-xs pb-1">
             {isSelectedToday && state.activeSession && (
               <div
                 className={`flex items-center justify-between px-2.5 py-2 rounded-[14px] ${
@@ -533,7 +682,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             })}
 
             {selectedSessions.length === 0 && !(isSelectedToday && state.activeSession) && (
-              <div className={`h-full flex flex-col items-center justify-center gap-2 py-3 ${subText}`}>
+              <div className={`flex flex-col items-center justify-center gap-2 py-6 ${subText}`}>
                 <span className="text-[11.5px]">
                   {isSelectedToday ? '今天还没摸鱼' : '当日无记录'}
                 </span>
@@ -738,7 +887,6 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                     value={workStartTime}
                     onChange={(v) => updateSettings({ workStartTime: v })}
                     isDark={isDark}
-                    popoverAlign="center"
                   />
                   <span className={`text-[11px] ${subText}`}>~</span>
                   <TimePickerPill
@@ -746,7 +894,6 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                     value={workEndTime}
                     onChange={(v) => updateSettings({ workEndTime: v, offWorkTime: v })}
                     isDark={isDark}
-                    popoverAlign="right"
                   />
                   {isNightShift && (
                     <span
@@ -769,7 +916,6 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                       value={lunchStartTime}
                       onChange={(v) => updateSettings({ lunchStartTime: v })}
                       isDark={isDark}
-                      popoverAlign="center"
                     />
                     <span className={`text-[11px] ${subText}`}>~</span>
                     <TimePickerPill
@@ -777,7 +923,6 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                       value={lunchEndTime}
                       onChange={(v) => updateSettings({ lunchEndTime: v })}
                       isDark={isDark}
-                      popoverAlign="right"
                     />
                     <button
                       type="button"
@@ -919,9 +1064,46 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               </button>
             </div>
 
-            <div className={`flex items-center justify-between px-3 py-2 rounded-[13px] ${wellClass}`}>
+            <button
+              type="button"
+              onClick={() => updateSettings({ autoLaunch: !(state.settings.autoLaunch ?? false) })}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-[13px] transition cursor-pointer ${
+                state.settings.autoLaunch ? activeChip : wellClass
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <Power className="w-3.5 h-3.5" />
+                <span>开机自启</span>
+              </span>
+              <span className={`text-[11px] font-medium ${state.settings.autoLaunch ? '' : subText}`}>
+                {state.settings.autoLaunch ? '已开启' : '已关闭'}
+              </span>
+            </button>
+
+            <div className={`flex items-center justify-between px-3 py-1.5 rounded-[13px] ${wellClass}`}>
               <span className={subText}>老板键</span>
-              <span className="font-mono font-semibold">{state.settings.bossKey}</span>
+              <div className="flex items-center gap-1.5">
+                {state.settings.bossKey !== 'Alt+M' && !recordingBossKey && (
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ bossKey: 'Alt+M' })}
+                    className={`text-[10.5px] px-1.5 py-0.5 rounded-full transition cursor-pointer ${chipBg}`}
+                  >
+                    默认
+                  </button>
+                )}
+                <button
+                  ref={bossBtnRef}
+                  type="button"
+                  aria-label="自定义老板键"
+                  onClick={() => setRecordingBossKey((v) => !v)}
+                  className={`px-2.5 py-1 rounded-[9px] text-[11.5px] font-mono font-semibold transition cursor-pointer ${
+                    recordingBossKey ? activeChip : chipBg
+                  }`}
+                >
+                  {recordingBossKey ? '请按组合键…' : state.settings.bossKey}
+                </button>
+              </div>
             </div>
           </div>
         </div>

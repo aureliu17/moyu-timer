@@ -18,6 +18,7 @@ export interface AppSettings {
   showMoneyAlways: boolean;
   soundEnabled: boolean;
   alwaysOnTop: boolean;
+  autoLaunch: boolean;
   bossKey: string;
   coffeePrice: number;
   workStartTime: string; // e.g. "09:00"
@@ -63,6 +64,11 @@ export interface MoyuAPI {
   endPetDrag: () => void;
   setPetScale: (scale: number, persist?: boolean) => void;
   setIgnoreMouseEvents: (ignore: boolean) => void;
+  setBossKeyPaused: (paused: boolean) => void;
+  saveShareCard: (
+    dataUrl: string,
+    defaultFileName: string,
+  ) => Promise<{ copied: boolean; savedPath: string | null }>;
   bossHide: () => void;
   quitApp: () => void;
 }

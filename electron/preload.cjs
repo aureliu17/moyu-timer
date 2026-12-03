@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('moyuAPI', {
   endPetDrag: () => ipcRenderer.send('pet:drag-end'),
   setPetScale: (scale, persist = false) => ipcRenderer.send('pet:set-scale', Number(scale), Boolean(persist)),
   setIgnoreMouseEvents: (ignore) => ipcRenderer.send('pet:set-ignore-mouse', Boolean(ignore)),
+  setBossKeyPaused: (paused) => ipcRenderer.send('app:set-bosskey-paused', Boolean(paused)),
+  saveShareCard: (dataUrl, defaultFileName) =>
+    ipcRenderer.invoke('app:save-share-card', String(dataUrl), String(defaultFileName)),
   bossHide: () => ipcRenderer.send('app:boss-hide'),
   quitApp: () => ipcRenderer.send('app:quit'),
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+export { getHarvestFishCount } from './store';
 
 /**
  * Modular Autonomous Pet Behavior Director.
@@ -66,17 +67,6 @@ const DEFAULT_EVENT_DURATIONS: Record<SpecialEventMood, number> = {
   event_fish_frenzy: 4.4,
   event_dizzy_recover: 2.3,
 };
-
-/**
- * Daily harvest fish progression driven by today's NET slacking duration (in seconds).
- * 1 fish default -> 20 min (1200s) unlocks 2nd golden fish -> 45 min (2700s) unlocks 3rd rose-peach fish.
- * Overtime deducts net slacking duration in real time, silently shrinking extra fish away if it drops below thresholds.
- */
-export function getHarvestFishCount(netSlackingSec: number): number {
-  if (netSlackingSec >= 45 * 60) return 3;
-  if (netSlackingSec >= 20 * 60) return 2;
-  return 1;
-}
 
 export function createDirectorState(): AutonomousDirectorState {
   return {

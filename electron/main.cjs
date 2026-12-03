@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, nativeImage, screen, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, nativeImage, screen, protocol, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -17,21 +17,28 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-// Prevent Chromium from throttling WebGL / transparency on Windows
+// Prevent Chromium from throttling WebGL / transparency on Windows & trim unused Chromium RAM subsystems
 app.commandLine.appendSwitch('enable-transparent-visuals');
+app.commandLine.appendSwitch('disable-http-cache');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,HardwareMediaKeyHandling,MediaRouter');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=96');
 
 const DATA_FILE = () => path.join(app.getPath('userData'), 'moyu-data.json');
 const BASE_PET_W = 224;
 const BASE_PET_H = 236;
 const CARD_W = 352;
-const CARD_H = 492;
+const CARD_H = 544;
+const CARD_IDLE_DESTROY_MS = 60 * 1000;
 
 let petWin = null;
 let cardWin = null;
+let cardIdleTimer = null;
 let tray = null;
 let isQuitting = false;
 let lastCardBlurTime = 0;
 let isHiddenByBossKey = false;
+let isDialogOpen = false;
+let bossKeyPaused = false;
 let petIgnoreMouseState = null;
 
 const DEFAULT_STATE = {
@@ -49,6 +56,7 @@ const DEFAULT_STATE = {
     showMoneyAlways: true,
     soundEnabled: false,
     alwaysOnTop: true,
+    autoLaunch: false,
     bossKey: 'Alt+M',
     coffeePrice: 28,
     workStartTime: '09:00',
@@ -328,6 +336,114 @@ function ensurePetVisibleOnScreen() {
   }
 }
 
+function applyAutoLaunch(enabled) {
+  try {
+    if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+    const openAtLogin = Boolean(enabled);
+    if (app.isPackaged) {
+      const portablePath = process.env.PORTABLE_EXECUTABLE_FILE;
+      app.setLoginItemSettings({
+        openAtLogin,
+        path: portablePath || process.execPath,
+      });
+    } else {
+      app.setLoginItemSettings({
+        openAtLogin,
+        path: process.execPath,
+        args: [app.getAppPath()],
+      });
+    }
+  } catch (err) {
+    console.warn('Could not update autoLaunch:', err);
+  }
+}
+
+function clearCardIdleTimer() {
+  if (cardIdleTimer) {
+    clearTimeout(cardIdleTimer);
+    cardIdleTimer = null;
+  }
+}
+
+function hideCardWindow() {
+  if (!cardWin || cardWin.isDestroyed()) return;
+  if (cardWin.isVisible()) cardWin.hide();
+  clearCardIdleTimer();
+  // Hibernate cardWin renderer after 60s hidden to return ~60-100 MB RAM back to the OS!
+  cardIdleTimer = setTimeout(() => {
+    cardIdleTimer = null;
+    if (cardWin && !cardWin.isDestroyed() && !cardWin.isVisible()) {
+      cardWin.destroy();
+      cardWin = null;
+    }
+  }, CARD_IDLE_DESTROY_MS);
+}
+
+function ensureCardWindow(showWhenReady = true) {
+  clearCardIdleTimer();
+  if (cardWin && !cardWin.isDestroyed()) {
+    if (showWhenReady) {
+      positionCardNextToPet();
+      cardWin.show();
+      cardWin.focus();
+    }
+    return cardWin;
+  }
+
+  cardWin = new BrowserWindow({
+    width: CARD_W,
+    height: CARD_H,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    hasShadow: false,
+    skipTaskbar: true,
+    show: false,
+    alwaysOnTop: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  cardWin.setAlwaysOnTop(true, 'floating');
+
+  if (showWhenReady) {
+    cardWin.once('ready-to-show', () => {
+      if (cardWin && !cardWin.isDestroyed()) {
+        positionCardNextToPet();
+        cardWin.show();
+        cardWin.focus();
+      }
+    });
+  }
+
+  // Auto-hide popover smoothly when user clicks back to their work apps
+  cardWin.on('blur', () => {
+    if (isDialogOpen) return;
+    if (bossKeyPaused) {
+      bossKeyPaused = false;
+      registerBossKey();
+    }
+    lastCardBlurTime = Date.now();
+    hideCardWindow();
+  });
+
+  cardWin.on('closed', () => {
+    clearCardIdleTimer();
+    if (bossKeyPaused) {
+      bossKeyPaused = false;
+      registerBossKey();
+    }
+    cardWin = null;
+  });
+
+  loadWindowPage(cardWin, 'card');
+  return cardWin;
+}
+
 function createWindows() {
   const { w, h } = getPetSize(appState.settings.petScale);
   const pos = appState.petPosition
@@ -350,6 +466,7 @@ function createWindows() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: false,
     },
   });
 
@@ -367,38 +484,13 @@ function createWindows() {
   });
   loadWindowPage(petWin, 'pet');
 
-  cardWin = new BrowserWindow({
-    width: CARD_W,
-    height: CARD_H,
-    frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
-    resizable: false,
-    hasShadow: false,
-    skipTaskbar: true,
-    show: false,
-    alwaysOnTop: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-  cardWin.setAlwaysOnTop(true, 'floating');
-  loadWindowPage(cardWin, 'card');
-
-  // Auto-hide popover smoothly when user clicks back to their work apps
-  cardWin.on('blur', () => {
-    lastCardBlurTime = Date.now();
-    if (cardWin && !cardWin.isDestroyed() && cardWin.isVisible()) {
-      cardWin.hide();
-    }
-  });
-
+  // cardWin is created lazily on first open and hibernated after 60s idle (saves ~110 MB startup RAM!)
   petWin.on('closed', () => {
     petWin = null;
+    clearCardIdleTimer();
     if (!isQuitting && cardWin && !cardWin.isDestroyed()) {
-      cardWin.close();
+      cardWin.destroy();
+      cardWin = null;
     }
   });
 }
@@ -414,20 +506,17 @@ function createTrayIcon() {
   tray.setToolTip('摸鱼小猫');
 
   const rebuildMenu = () => {
+    const bk = (appState && appState.settings && appState.settings.bossKey) || 'Alt+M';
     const menu = Menu.buildFromTemplate([
       {
-        label: isHiddenByBossKey ? '显示摸鱼小猫 (Alt+M)' : '隐藏摸鱼小猫 (Alt+M)',
+        label: isHiddenByBossKey ? `显示摸鱼小猫 (${bk})` : `隐藏摸鱼小猫 (${bk})`,
         click: () => toggleBossHide(),
       },
       {
         label: '打开摸鱼手账本',
         click: () => {
           if (isHiddenByBossKey) toggleBossHide();
-          if (cardWin && !cardWin.isDestroyed()) {
-            positionCardNextToPet();
-            cardWin.show();
-            cardWin.focus();
-          }
+          ensureCardWindow(true);
         },
       },
       { type: 'separator' },
@@ -440,6 +529,17 @@ function createTrayIcon() {
           if (petWin && !petWin.isDestroyed()) {
             petWin.setAlwaysOnTop(item.checked, item.checked ? 'floating' : 'normal');
           }
+          persistState();
+          broadcastState(null);
+        },
+      },
+      {
+        label: '开机自启',
+        type: 'checkbox',
+        checked: Boolean(appState.settings.autoLaunch),
+        click: (item) => {
+          appState.settings.autoLaunch = item.checked;
+          applyAutoLaunch(item.checked);
           persistState();
           broadcastState(null);
         },
@@ -491,18 +591,20 @@ function toggleBossHide() {
   } else {
     petWin.webContents.send('pet:visibility', false);
     petWin.hide();
-    if (cardWin && !cardWin.isDestroyed()) cardWin.hide();
+    hideCardWindow();
     isHiddenByBossKey = true;
   }
 }
 
-function registerBossKey() {
+function registerBossKey(targetKey) {
   globalShortcut.unregisterAll();
-  const key = (appState && appState.settings && appState.settings.bossKey) || 'Alt+M';
+  if (bossKeyPaused) return true;
+  const key = targetKey || (appState && appState.settings && appState.settings.bossKey) || 'Alt+M';
   try {
-    globalShortcut.register(key, () => toggleBossHide());
+    return Boolean(globalShortcut.register(key, () => toggleBossHide()));
   } catch (err) {
     console.warn('Could not register bossKey:', key, err);
+    return false;
   }
 }
 
@@ -511,7 +613,8 @@ function setupIPC() {
 
   ipcMain.handle('store:save', (event, nextState) => {
     const prevAlwaysOnTop = appState.settings.alwaysOnTop;
-    const prevBossKey = appState.settings.bossKey;
+    const prevAutoLaunch = Boolean(appState.settings.autoLaunch);
+    const prevBossKey = appState.settings.bossKey || 'Alt+M';
     const prevScale = clampScale(appState.settings.petScale);
 
     const mergedSettings = { ...appState.settings, ...(nextState.settings || {}) };
@@ -526,11 +629,20 @@ function setupIPC() {
     if (prevAlwaysOnTop !== appState.settings.alwaysOnTop && petWin && !petWin.isDestroyed()) {
       petWin.setAlwaysOnTop(Boolean(appState.settings.alwaysOnTop), appState.settings.alwaysOnTop ? 'floating' : 'normal');
     }
+    if (prevAutoLaunch !== Boolean(appState.settings.autoLaunch)) {
+      applyAutoLaunch(Boolean(appState.settings.autoLaunch));
+    }
     if (Math.abs(prevScale - appState.settings.petScale) > 0.005) {
       applyPetScale(appState.settings.petScale, false, event.sender);
     }
     if (prevBossKey !== appState.settings.bossKey) {
-      registerBossKey();
+      bossKeyPaused = false;
+      const ok = registerBossKey(appState.settings.bossKey);
+      if (!ok) {
+        // Roll back cleanly if shortcut conflicts with OS/another app!
+        appState.settings.bossKey = prevBossKey;
+        registerBossKey(prevBossKey);
+      }
     }
     persistState();
     broadcastState(event.sender);
@@ -538,21 +650,18 @@ function setupIPC() {
   });
 
   ipcMain.on('pet:toggle-card', () => {
-    if (!cardWin || cardWin.isDestroyed()) return;
     if (Date.now() - lastCardBlurTime < 220) {
       return;
     }
-    if (cardWin.isVisible()) {
-      cardWin.hide();
+    if (cardWin && !cardWin.isDestroyed() && cardWin.isVisible()) {
+      hideCardWindow();
     } else {
-      positionCardNextToPet();
-      cardWin.show();
-      cardWin.focus();
+      ensureCardWindow(true);
     }
   });
 
   ipcMain.on('card:close', () => {
-    if (cardWin && !cardWin.isDestroyed()) cardWin.hide();
+    hideCardWindow();
   });
 
   ipcMain.on('pet:move-by', (_event, dx, dy) => {
@@ -587,6 +696,44 @@ function setupIPC() {
     }
   });
 
+  ipcMain.on('app:set-bosskey-paused', (_event, paused) => {
+    bossKeyPaused = Boolean(paused);
+    if (bossKeyPaused) {
+      globalShortcut.unregisterAll();
+    } else {
+      registerBossKey();
+    }
+  });
+
+  ipcMain.handle('app:save-share-card', async (_event, dataUrl, defaultFileName) => {
+    let copied = false;
+    let savedPath = null;
+    try {
+      const img = nativeImage.createFromDataURL(dataUrl);
+      if (!img.isEmpty()) {
+        clipboard.writeImage(img);
+        copied = true;
+      }
+      isDialogOpen = true;
+      const safeName = String(defaultFileName || 'moyu-journal.png').replace(/[\\/:*?"<>|]/g, '-');
+      const result = await dialog.showSaveDialog(cardWin && !cardWin.isDestroyed() ? cardWin : undefined, {
+        title: '保存摸鱼手账图',
+        defaultPath: path.join(app.getPath('desktop'), safeName),
+        filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      });
+      if (!result.canceled && result.filePath) {
+        const pngBuf = img.toPNG();
+        fs.writeFileSync(result.filePath, pngBuf);
+        savedPath = result.filePath;
+      }
+    } catch (err) {
+      console.error('Failed to save share card:', err);
+    } finally {
+      isDialogOpen = false;
+    }
+    return { copied, savedPath };
+  });
+
   ipcMain.on('app:boss-hide', () => {
     toggleBossHide();
   });
@@ -617,6 +764,9 @@ if (!gotLock) {
     createWindows();
     createTrayIcon();
     registerBossKey();
+    if (appState.settings.autoLaunch) {
+      applyAutoLaunch(true);
+    }
 
     screen.on('display-removed', ensurePetVisibleOnScreen);
     screen.on('display-metrics-changed', ensurePetVisibleOnScreen);

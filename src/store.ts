@@ -17,6 +17,7 @@ export const DEFAULT_STATE: AppState = {
     showMoneyAlways: true,
     soundEnabled: false,
     alwaysOnTop: true,
+    autoLaunch: false,
     bossKey: 'Alt+M',
     coffeePrice: 28,
     workStartTime: '09:00',
@@ -161,6 +162,17 @@ export function getSessionsForDate(sessions: SlackingSession[], dateKey: string)
   return sessions
     .filter((s) => toDateKey(s.start) === dateKey)
     .sort((a, b) => b.start - a.start);
+}
+
+/**
+ * Daily harvest fish progression driven by today's NET slacking duration (in seconds).
+ * 1 fish default -> 20 min (1200s) unlocks 2nd golden fish -> 45 min (2700s) unlocks 3rd rose-peach fish.
+ * Kept in store.ts (zero Three.js import) so CalendarLedgerCard never pulls the 3D engine into its chunk!
+ */
+export function getHarvestFishCount(netSlackingSec: number): number {
+  if (netSlackingSec >= 45 * 60) return 3;
+  if (netSlackingSec >= 20 * 60) return 2;
+  return 1;
 }
 
 /**

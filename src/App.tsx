@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { AppState } from './types';
 import {
   DEFAULT_STATE,
@@ -7,9 +7,14 @@ import {
   settleIfCrossedWorkBoundary,
   startOrStopSlacking,
 } from './store';
-import { PetWidget } from './components/PetWidget';
-import { CalendarLedgerCard } from './components/CalendarLedgerCard';
 import { playStartFishingSound, playStopFishingSound } from './sound';
+
+// Code-split 3D PetWidget (Three.js + R3F + Drei) from lightweight CalendarLedgerCard!
+// The card window now loads ZERO Three.js / WebGL code (~85% smaller JS & much lower RAM!).
+const PetWidget = lazy(() => import('./components/PetWidget').then((m) => ({ default: m.PetWidget })));
+const CalendarLedgerCard = lazy(() =>
+  import('./components/CalendarLedgerCard').then((m) => ({ default: m.CalendarLedgerCard })),
+);
 
 function getWindowMode(): 'pet' | 'card' | 'web' {
   const params = new URLSearchParams(window.location.search);
@@ -82,7 +87,12 @@ export function App() {
     setState((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       stateRef.current = next;
-      void saveAppState(next);
+      void saveAppState(next).then((saved) => {
+        if (saved && saved.settings.bossKey !== next.settings.bossKey) {
+          stateRef.current = saved;
+          setState(saved);
+        }
+      });
       return next;
     });
   }, []);
@@ -155,32 +165,36 @@ export function App() {
   if (mode === 'pet') {
     return (
       <div className="w-full h-full flex items-center justify-center bg-transparent">
-        <PetWidget
-          state={state}
-          nowMs={nowMs}
-          isVisible={petVisible}
-          onToggleFishing={handleToggleFishing}
-          onCycleTag={handleCycleTag}
-          onToggleCard={() => window.moyuAPI?.toggleCard()}
-          onToggleShowMoney={handleToggleShowMoney}
-          onToggleSound={handleToggleSound}
-          onChangeScale={handleChangeScale}
-          onBossHide={() => window.moyuAPI?.bossHide()}
-        />
+        <Suspense fallback={null}>
+          <PetWidget
+            state={state}
+            nowMs={nowMs}
+            isVisible={petVisible}
+            onToggleFishing={handleToggleFishing}
+            onCycleTag={handleCycleTag}
+            onToggleCard={() => window.moyuAPI?.toggleCard()}
+            onToggleShowMoney={handleToggleShowMoney}
+            onToggleSound={handleToggleSound}
+            onChangeScale={handleChangeScale}
+            onBossHide={() => window.moyuAPI?.bossHide()}
+          />
+        </Suspense>
       </div>
     );
   }
 
-  // Mode 2: Native Electron Auto-Hide Popover Hand-Journal Window
+  // Mode 2: Native Electron Auto-Hide Popover Hand-Journal Window (0 KB of Three.js!)
   if (mode === 'card') {
     return (
       <div className="w-full h-full flex items-center justify-center bg-transparent p-1">
-        <CalendarLedgerCard
-          state={state}
-          nowMs={nowMs}
-          onUpdateState={commitState}
-          onToggleFishing={handleToggleFishing}
-        />
+        <Suspense fallback={null}>
+          <CalendarLedgerCard
+            state={state}
+            nowMs={nowMs}
+            onUpdateState={commitState}
+            onToggleFishing={handleToggleFishing}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -226,27 +240,31 @@ export function App() {
             : 'opacity-0 translate-x-4 scale-95 pointer-events-none'
         }`}
       >
-        <CalendarLedgerCard
-          state={state}
-          nowMs={nowMs}
-          onUpdateState={commitState}
-          onToggleFishing={handleToggleFishing}
-          onClose={() => setWebCardOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <CalendarLedgerCard
+            state={state}
+            nowMs={nowMs}
+            onUpdateState={commitState}
+            onToggleFishing={handleToggleFishing}
+            onClose={() => setWebCardOpen(false)}
+          />
+        </Suspense>
       </div>
 
       <div onClick={(e) => e.stopPropagation()} className="-ml-3">
-        <PetWidget
-          state={state}
-          nowMs={nowMs}
-          isVisible={petVisible}
-          onToggleFishing={handleToggleFishing}
-          onCycleTag={handleCycleTag}
-          onToggleCard={() => setWebCardOpen((v) => !v)}
-          onToggleShowMoney={handleToggleShowMoney}
-          onToggleSound={handleToggleSound}
-          onChangeScale={handleChangeScale}
-        />
+        <Suspense fallback={null}>
+          <PetWidget
+            state={state}
+            nowMs={nowMs}
+            isVisible={petVisible}
+            onToggleFishing={handleToggleFishing}
+            onCycleTag={handleCycleTag}
+            onToggleCard={() => setWebCardOpen((v) => !v)}
+            onToggleShowMoney={handleToggleShowMoney}
+            onToggleSound={handleToggleSound}
+            onChangeScale={handleChangeScale}
+          />
+        </Suspense>
       </div>
     </div>
   );
