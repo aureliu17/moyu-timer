@@ -26,6 +26,7 @@ export interface AppSettings {
   lunchEnabled: boolean; // optional mid-shift break (can be turned off for night shifts / no-break schedules)
   lunchStartTime: string; // e.g. "12:00"
   lunchEndTime: string; // e.g. "13:30"
+  onboardingCompleted?: boolean;
   offWorkTime?: string; // legacy persisted field migrated into workEndTime
 }
 

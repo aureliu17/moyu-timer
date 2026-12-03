@@ -42,6 +42,7 @@ import {
 } from '../store';
 import { TimePickerPill } from './TimePickerPill';
 import { renderMonthShareCardDataUrl } from '../shareCard';
+import { OnboardingFlow } from './OnboardingFlow';
 
 interface CalendarLedgerCardProps {
   state: AppState;
@@ -348,9 +349,30 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
     { id: 'settings', label: '设置', icon: <SlidersHorizontal className="w-3 h-3 shrink-0" /> },
   ];
 
+  const showOnboarding = state.settings.onboardingCompleted === false;
+
   return (
     <div className={`${panelClass} w-[344px] h-[536px] rounded-[26px] p-3.5 flex flex-col select-none`}>
-      {/* Cozy Stationery Top Bar: Title + Warm Segmented Tabs */}
+      {showOnboarding ? (
+        <OnboardingFlow
+          state={state}
+          isDark={isDark}
+          wellClass={wellClass}
+          subText={subText}
+          chipBg={chipBg}
+          activeChip={activeChip}
+          inputBg={inputBg}
+          onUpdateSettings={updateSettings}
+          onFinish={() => {
+            setShowGuide(false);
+            setActiveTab('journal');
+            updateSettings({ onboardingCompleted: true });
+          }}
+          onClose={onClose}
+        />
+      ) : (
+        <>
+          {/* Cozy Stationery Top Bar: Title + Warm Segmented Tabs */}
       <div className="flex items-center justify-between gap-1.5 pb-2.5 shrink-0">
         <div className="flex items-center gap-1.5 pl-0.5 shrink-0 whitespace-nowrap">
           <span
@@ -419,18 +441,31 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
       {/* QUIET IN-CARD INTERACTION GUIDE (only visible when clicking ?) */}
       {showGuide && (
         <div className="flex-1 overflow-y-auto thin-scroll space-y-2 pr-0.5 text-xs min-h-0 pt-1">
-          <div className="font-semibold px-0.5">互动指南</div>
+          <div className="flex items-center justify-between px-0.5">
+            <span className="font-semibold">互动与看板指南</span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowGuide(false);
+                updateSettings({ onboardingCompleted: false });
+              }}
+              className={`text-[11px] px-2.5 py-0.5 rounded-full transition cursor-pointer ${activeChip}`}
+            >
+              重看新手引导
+            </button>
+          </div>
           {[
-            ['点小猫', '上班内摸鱼，时段外（含午休）算加班倒扣'],
-            ['点鱼缸', '逗鱼吐泡泡（连点 3 下鱼群派对）'],
-            ['抚摸猫头', '眯眼晃脑 + 冒爱心'],
-            ['按住拖动', '移动位置（快速甩动会晕头）'],
-            ['缩放大小', '悬停拖右下角箭头 / Ctrl + 滚轮'],
-            ['收获小鱼', '净摸鱼满 20 / 45 分钟游出，加班倒扣'],
-            ['自动停表', '忘关摸鱼到午休或下班点自动结算'],
-            ['老板键', `${state.settings.bossKey} 一键隐身并停帧省电`],
+            ['打开看板', '点底部金额牌 / 右键小猫'],
+            ['隐藏金额', '悬停小猫点眼睛标 / 设置切换'],
+            ['单击小猫', '开始或暂停计时'],
+            ['单击鱼缸', '逗小鱼'],
+            ['划过猫头', '摸摸头'],
+            ['按住拖动', '移动位置'],
+            ['调整大小', '拖右下角 / Ctrl + 滚轮'],
+            ['自动停表', '跨午休或下班自动结算'],
+            ['老板键', `${state.settings.bossKey} 一键隐藏`],
           ].map(([key, desc]) => (
-            <div key={key} className={`flex items-center justify-between px-3 py-2 rounded-[13px] ${wellClass}`}>
+            <div key={key} className={`flex items-center justify-between gap-2 px-3 py-2 rounded-[13px] ${wellClass}`}>
               <span className="font-medium shrink-0">{key}</span>
               <span className={`text-[11px] text-right ${subText}`}>{desc}</span>
             </div>
@@ -1107,6 +1142,8 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

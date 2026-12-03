@@ -64,6 +64,7 @@ const DEFAULT_STATE = {
     lunchEnabled: true,
     lunchStartTime: '12:00',
     lunchEndTime: '13:30',
+    onboardingCompleted: false,
   },
   activeSession: null, // { start: number, tag: string } | null
   sessions: [], // { id, start, end, tag, durationSec, earned }[]
@@ -103,6 +104,9 @@ function loadState() {
       const mergedSettings = { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) };
       if (!parsed.settings?.workEndTime && parsed.settings?.offWorkTime) {
         mergedSettings.workEndTime = parsed.settings.offWorkTime;
+      }
+      if (parsed.settings?.onboardingCompleted === undefined) {
+        mergedSettings.onboardingCompleted = true;
       }
       mergedSettings.petScale = clampScale(mergedSettings.petScale);
       return {
@@ -420,9 +424,9 @@ function ensureCardWindow(showWhenReady = true) {
     });
   }
 
-  // Auto-hide popover smoothly when user clicks back to their work apps
+  // Auto-hide popover smoothly when user clicks back to their work apps (kept open during interactive onboarding!)
   cardWin.on('blur', () => {
-    if (isDialogOpen) return;
+    if (isDialogOpen || appState?.settings?.onboardingCompleted === false) return;
     if (bossKeyPaused) {
       bossKeyPaused = false;
       registerBossKey();
@@ -480,6 +484,14 @@ function createWindows() {
       petWin.show();
       petWin.moveTop();
       petWin.webContents.send('pet:visibility', true);
+      // Brand-new users see the cozy 3-step onboarding journal card right beside their kitten!
+      if (appState?.settings?.onboardingCompleted === false) {
+        setTimeout(() => {
+          if (petWin && !petWin.isDestroyed() && !isHiddenByBossKey && appState?.settings?.onboardingCompleted === false) {
+            ensureCardWindow(true);
+          }
+        }, 420);
+      }
     }
   });
   loadWindowPage(petWin, 'pet');

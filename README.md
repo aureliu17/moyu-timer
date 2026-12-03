@@ -9,9 +9,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe"><strong>⬇️ 一键直接下载 Windows 绿色便携版 (.exe)</strong></a>
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-fast.zip"><strong>⚡ 下载免解压秒开版 (.zip 推荐)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/aureliu17/moyu-timer/releases/latest">查看所有版本</a>
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe"><strong>⬇️ 下载单文件便携版 (.exe)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest">查看版本</a>
 </p>
 
 ---
@@ -26,7 +28,8 @@
 
 ## 直接下载使用（Windows）
 
-- **点此直接下载**：[Moyu-Timer-win-portable.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe)（免安装，双击即可运行）
+- **⚡ 免解压秒开版（推荐，老电脑更快）**：[Moyu-Timer-win-fast.zip](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-fast.zip)（解压一次后双击 `摸鱼小猫.exe`，无需每次启动自解压）
+- **⬇️ 单文件便携版**：[Moyu-Timer-win-portable.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe)（单文件免安装，适合随手发给朋友双击即用）
 - **版本说明页**：[GitHub Releases](https://github.com/aureliu17/moyu-timer/releases/latest)
 
 ---
@@ -37,6 +40,8 @@
   - 10 层丝绒短毛 Shell + 厚涂油画色彩与通透菲涅尔玻璃鱼缸，搭配三趾小爪、立体草莓粉肉垫、两只奶油小后脚爪与自然下垂的三段蓬松大尾巴。
   - 平时摸鱼轻柔搅动水面，不打扰办公；内置**打盹（6 种）/ 摸鱼（9 种）/ 加班（5 种）**三套独立自发动作库——不操作也会偶尔**勾手捞鱼亮出小粉肉垫、举爪舔舔手、单耳雷达抖动、偷看老板心虚定格、甩爪甩水、飞机耳摇摆**或加班塌耳叹气。
   - 支持单击小猫开关计时、单击鱼缸逗鱼（连点 3 下触发鱼群派对）、划过猫头摸摸头、快速甩动放下晕头回神。
+- **首次启动 3 步手账引导与本地隐私**：
+  - 全新打开时自动弹出 3 步轻量手账引导（选猫 + 薪资工时换算 / 作息与隐藏桌面金额 / 基础互动与看板入口），老用户自动跳过、也可随时从 `?` 按钮重看；全部数据仅存本地，绝不联网上传。
 - **摸鱼计时、手账与一键晒图**：
   - 设置月薪 / 日薪 / 时薪后，上班时段内单击小猫开始或暂停摸鱼，釉面陶瓷小铭牌实时跳动今日金额；按月汇总为暖水彩纸风日历热力图、整页流畅滚动明细和折合咖啡杯数。
   - 点击月历右上角图标即可**一键导出 2× Retina 月度手账分享图**（自动复制剪贴板并保存 PNG）。

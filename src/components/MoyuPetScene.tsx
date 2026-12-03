@@ -102,6 +102,10 @@ interface RigRefs {
 const MODEL_URL = './models/moyu_cat_bowl.glb';
 const AO_TEX_URL = './models/cat_ao.png';
 
+// Start fetching & decoding GLB + AO texture the instant PetWidget chunk loads (kills 3D mount waterfall!)
+useGLTF.preload(MODEL_URL);
+useTexture.preload(AO_TEX_URL);
+
 const SRC_CREAM = new THREE.Color('#FFF5E6');
 const SRC_APRICOT = new THREE.Color('#F29A4E');
 const SRC_BLUSH = new THREE.Color('#F7948B');

@@ -626,7 +626,7 @@ def build_rigged_v4_fine_cat(root):
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.02)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    ao_img = bpy.data.images.new("Cat_Baked_AO", width=1024, height=1024, alpha=False)
+    ao_img = bpy.data.images.new("Cat_Baked_AO", width=512, height=512, alpha=False)
     ao_bake_mat = bpy.data.materials.new("Temp_AO_Bake")
     nt_b = ao_bake_mat.node_tree
     nt_b.nodes.clear()

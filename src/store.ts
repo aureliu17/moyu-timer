@@ -25,6 +25,7 @@ export const DEFAULT_STATE: AppState = {
     lunchEnabled: true,
     lunchStartTime: '12:00',
     lunchEndTime: '13:30',
+    onboardingCompleted: false,
   },
   activeSession: null,
   sessions: [],
@@ -249,6 +250,10 @@ export async function loadInitialState(): Promise<AppState> {
       };
       if (!parsed.settings?.workEndTime && parsed.settings?.offWorkTime) {
         mergedSettings.workEndTime = parsed.settings.offWorkTime;
+      }
+      // Existing saved users without onboardingCompleted skip first-run onboarding smoothly
+      if (parsed.settings?.onboardingCompleted === undefined) {
+        mergedSettings.onboardingCompleted = true;
       }
       return {
         ...DEFAULT_STATE,
