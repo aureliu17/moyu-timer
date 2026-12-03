@@ -86,6 +86,13 @@ interface RigRefs {
   boneTail3?: BoneBind;
   eyesAwake?: THREE.Object3D;
   eyesSleep?: THREE.Object3D;
+  eyeSleepPivotL?: THREE.Group;
+  eyeSleepPivotR?: THREE.Group;
+  eyesHappy?: THREE.Group;
+  sadBrowPivotL?: THREE.Group;
+  sadBrowPivotR?: THREE.Group;
+  mouthHappyPivot?: THREE.Group;
+  mouthSadPivot?: THREE.Group;
   fishOrbit?: THREE.Object3D;
   fishTail?: THREE.Object3D;
   fishBodyMat?: THREE.MeshPhysicalMaterial;
@@ -193,6 +200,42 @@ function isCatPartName(name: string): boolean {
   );
 }
 
+function createRoundedStrokeGroup(
+  points: Array<[number, number, number]>,
+  radius: number,
+  mat: THREE.Material,
+  name: string,
+): THREE.Group {
+  const grp = new THREE.Group();
+  grp.name = name;
+  const vecs = points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(vecs);
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, radius, 8, false), mat);
+  tube.raycast = NO_RAYCAST;
+  grp.add(tube);
+
+  const capGeo = new THREE.SphereGeometry(radius, 8, 6);
+  for (const pt of [vecs[0], vecs[vecs.length - 1]]) {
+    const cap = new THREE.Mesh(capGeo, mat);
+    cap.position.copy(pt);
+    cap.raycast = NO_RAYCAST;
+    grp.add(cap);
+  }
+  return grp;
+}
+
+function wrapInFacePivot(obj: THREE.Object3D, pivotPos: THREE.Vector3, name: string): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.name = name;
+  pivot.position.copy(pivotPos);
+  if (obj.parent) {
+    obj.parent.add(pivot);
+  }
+  pivot.add(obj);
+  obj.position.sub(pivotPos);
+  return pivot;
+}
+
 function MoyuDioramaModel({
   petMode,
   skin,
@@ -220,8 +263,9 @@ function MoyuDioramaModel({
   const paletteFishEmissiveRef = useRef(new THREE.Color('#ff6036'));
   const togglePerkRef = useRef(0); // gentle single perk on mode toggle (head only, never distorts glass bowl!)
   const pokeBoostRef = useRef(0); // 1 -> 0 bursts fish speed, ripples & bubbles
-  const petHappyRef = useRef(0); // 1 -> 0 happy head-pet reaction!
-  const strokeRef = useRef({ lastX: 0, accum: 0, cooldown: 0 });
+  const petHappyRef = useRef(0); // 1 -> 0 happy head-pet burst
+  const petTouchRef = useRef(0); // soft live touch response while stroking head/back
+  const strokeRef = useRef({ lastX: 0, lastY: 0, hasLast: false, accum: 0, cooldown: 0 });
 
   // Integrated oscillator phases (NEVER sin(t * varyingFreq) -> 0% phase-jump jitter!)
   const phasesRef = useRef({
@@ -477,6 +521,105 @@ function MoyuDioramaModel({
         child.material = new THREE.MeshBasicMaterial({ color: '#ffffff' });
       }
     });
+
+    // Build smooth 3D facial expression controls under Cat_Face_Anchor (overtime downdown & blissful petting ^ ^!)
+    const faceAnchor = clone.getObjectByName('Cat_Face_Anchor');
+    if (faceAnchor) {
+      const exprMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#5c3b2d'),
+        roughness: 0.48,
+      });
+      refs.catLashMats.push(exprMat);
+
+      // Pivot each sleep eye around its own center so overtime can droop them smoothly outward-down!
+      const sleepEyeL = clone.getObjectByName('Cat_Eye_Sleep_L');
+      const sleepEyeR = clone.getObjectByName('Cat_Eye_Sleep_R');
+      if (sleepEyeL) {
+        refs.eyeSleepPivotL = wrapInFacePivot(sleepEyeL, new THREE.Vector3(-0.090, -0.028, 0.207), 'Eye_Sleep_Pivot_L');
+      }
+      if (sleepEyeR) {
+        refs.eyeSleepPivotR = wrapInFacePivot(sleepEyeR, new THREE.Vector3(0.090, -0.028, 0.207), 'Eye_Sleep_Pivot_R');
+      }
+
+      // Sculpted blissful ^ ^ curved eyes for petting / paw-licking / happy groove
+      const eyesHappy = new THREE.Group();
+      eyesHappy.name = 'Eyes_Happy';
+      eyesHappy.visible = false;
+      for (const sgn of [-1, 1] as const) {
+        const cx = sgn * 0.090;
+        const arc = createRoundedStrokeGroup(
+          [
+            [cx - 0.032, -0.035, 0.202],
+            [cx - 0.015, -0.019, 0.214],
+            [cx, -0.014, 0.217],
+            [cx + 0.015, -0.019, 0.214],
+            [cx + 0.032, -0.035, 0.202],
+          ],
+          0.0072,
+          exprMat,
+          sgn < 0 ? 'Cat_Eye_Happy_L' : 'Cat_Eye_Happy_R',
+        );
+        eyesHappy.add(arc);
+      }
+      faceAnchor.add(eyesHappy);
+      refs.eyesHappy = eyesHappy;
+
+      // Sculpted worried/sad chibi eyebrows (╱  ╲) that smoothly scale in when slumping into overtime!
+      for (const sgn of [-1, 1] as const) {
+        const browPivotPos = new THREE.Vector3(sgn * 0.086, 0.021, 0.219);
+        const browPivot = new THREE.Group();
+        browPivot.name = sgn < 0 ? 'Cat_Sad_Brow_Pivot_L' : 'Cat_Sad_Brow_Pivot_R';
+        browPivot.position.copy(browPivotPos);
+        browPivot.visible = false;
+        const pts: Array<[number, number, number]> = [
+          [sgn * 0.055 - browPivotPos.x, 0.032 - browPivotPos.y, 0.225 - browPivotPos.z],
+          [sgn * 0.087 - browPivotPos.x, 0.023 - browPivotPos.y, 0.221 - browPivotPos.z],
+          [sgn * 0.119 - browPivotPos.x, 0.005 - browPivotPos.y, 0.208 - browPivotPos.z],
+        ];
+        browPivot.add(createRoundedStrokeGroup(pts, 0.0074, exprMat, sgn < 0 ? 'Cat_Sad_Brow_L' : 'Cat_Sad_Brow_R'));
+        faceAnchor.add(browPivot);
+        if (sgn < 0) refs.sadBrowPivotL = browPivot;
+        else refs.sadBrowPivotR = browPivot;
+      }
+
+      // Wrap original proud ":3" mouth in a muzzle pivot & add matching sad "︵" pout mouth for smooth cross-morph!
+      const mouthPivotPos = new THREE.Vector3(0, -0.064, 0.229);
+      const mouthL = clone.getObjectByName('Cat_Mouth_L');
+      const mouthR = clone.getObjectByName('Cat_Mouth_R');
+      if (mouthL || mouthR) {
+        const happyMouthPivot = new THREE.Group();
+        happyMouthPivot.name = 'Cat_Mouth_Happy_Pivot';
+        happyMouthPivot.position.copy(mouthPivotPos);
+        faceAnchor.add(happyMouthPivot);
+        for (const m of [mouthL, mouthR]) {
+          if (m) {
+            happyMouthPivot.add(m);
+            m.position.sub(mouthPivotPos);
+          }
+        }
+        refs.mouthHappyPivot = happyMouthPivot;
+      }
+
+      const sadMouthPivot = new THREE.Group();
+      sadMouthPivot.name = 'Cat_Mouth_Sad_Pivot';
+      sadMouthPivot.position.copy(mouthPivotPos);
+      sadMouthPivot.visible = false;
+      const sadMouthArc = createRoundedStrokeGroup(
+        [
+          [-0.032 - mouthPivotPos.x, -0.080 - mouthPivotPos.y, 0.227 - mouthPivotPos.z],
+          [-0.016 - mouthPivotPos.x, -0.067 - mouthPivotPos.y, 0.236 - mouthPivotPos.z],
+          [0.0 - mouthPivotPos.x, -0.060 - mouthPivotPos.y, 0.239 - mouthPivotPos.z],
+          [0.016 - mouthPivotPos.x, -0.067 - mouthPivotPos.y, 0.236 - mouthPivotPos.z],
+          [0.032 - mouthPivotPos.x, -0.080 - mouthPivotPos.y, 0.227 - mouthPivotPos.z],
+        ],
+        0.0060,
+        exprMat,
+        'Cat_Mouth_Sad',
+      );
+      sadMouthPivot.add(sadMouthArc);
+      faceAnchor.add(sadMouthPivot);
+      refs.mouthSadPivot = sadMouthPivot;
+    }
 
     // Attach 10 Concentric Skinned Shell Fur Layers (Party Animals fluffy silhouette, zero geometry duplication!)
     if (catSkinnedMesh && (catSkinnedMesh as THREE.SkinnedMesh).parent) {
@@ -775,13 +918,15 @@ function MoyuDioramaModel({
     // Smoothly decay interactive impulses
     if (togglePerkRef.current > 0.001) togglePerkRef.current = THREE.MathUtils.damp(togglePerkRef.current, 0, 5.5, dt);
     if (pokeBoostRef.current > 0.001) pokeBoostRef.current = THREE.MathUtils.damp(pokeBoostRef.current, 0, 2.2, dt);
-    if (petHappyRef.current > 0.001) petHappyRef.current = THREE.MathUtils.damp(petHappyRef.current, 0, 2.0, dt);
+    if (petHappyRef.current > 0.001) petHappyRef.current = THREE.MathUtils.damp(petHappyRef.current, 0, 1.6, dt);
+    if (petTouchRef.current > 0.001) petTouchRef.current = THREE.MathUtils.damp(petTouchRef.current, 0, 4.5, dt);
     if (strokeRef.current.cooldown > 0) strokeRef.current.cooldown = Math.max(0, strokeRef.current.cooldown - dt);
-    strokeRef.current.accum = Math.max(0, strokeRef.current.accum - dt * 0.45);
+    strokeRef.current.accum = Math.max(0, strokeRef.current.accum - dt * 0.28);
 
     const perk = togglePerkRef.current;
     const poke = pokeBoostRef.current;
     const pet = petHappyRef.current;
+    const touch = petTouchRef.current;
 
     // Refresh workday time-band flags once every 30s (zero per-frame Date allocations)
     const cm = clockMetaRef.current;
@@ -875,16 +1020,62 @@ function MoyuDioramaModel({
     }
 
     const happySquint = Math.max(pet, moodPose.happySquint);
+    // Smooth facial sadness intensity for overtime (briefly softens into happy smile if user pets the tired cat!)
+    const sadFace = THREE.MathUtils.clamp(wOt * (1 - happySquint * 0.88), 0, 1);
 
-    // 1. Eyes Awake <-> Eyes Sleep smooth transition (forceWake opens eyes for peek/glare/cheer/frenzy!)
+    // 1. Smooth 3-Way Facial Expression Morphs: Awake <-> Sleep/Droopy-Overtime <-> Happy ^ ^ Petting!
+    const happyEyeS = THREE.MathUtils.smoothstep(happySquint, 0.22, 0.68);
     if (rig.eyesAwake && rig.eyesSleep) {
-      const effectiveAwake = Math.max(wFish, moodPose.forceWake) * (1 - happySquint * 0.92);
-      const awakeS = THREE.MathUtils.smoothstep(effectiveAwake, 0.35, 0.72);
-      const sleepS = 1 - THREE.MathUtils.smoothstep(effectiveAwake, 0.28, 0.65);
+      const effectiveAwake = Math.max(wFish, moodPose.forceWake) * (1 - happyEyeS * 0.98);
+      const awakeS = THREE.MathUtils.smoothstep(effectiveAwake, 0.32, 0.70);
+      const sleepS = (1 - THREE.MathUtils.smoothstep(effectiveAwake, 0.26, 0.64)) * (1 - happyEyeS);
+
+      // In overtime glare-up, open eyes look half-lidded weary under the worried brows!
+      const wearyLidScale = 1 - sadFace * 0.34;
       rig.eyesAwake.visible = awakeS > 0.01;
-      rig.eyesAwake.scale.set(awakeS, awakeS * blinkScaleY, awakeS);
+      rig.eyesAwake.scale.set(awakeS, awakeS * blinkScaleY * wearyLidScale, awakeS);
+
       rig.eyesSleep.visible = sleepS > 0.01;
       rig.eyesSleep.scale.set(sleepS, sleepS, sleepS);
+    }
+
+    // Droop left/right closed eye lashes outward-down smoothly as overtime sets in!
+    if (rig.eyeSleepPivotL) {
+      rig.eyeSleepPivotL.rotation.z = 0.44 * sadFace;
+      rig.eyeSleepPivotL.position.y = -0.028 - 0.008 * sadFace;
+      rig.eyeSleepPivotL.scale.set(1, 1 - 0.24 * sadFace, 1);
+    }
+    if (rig.eyeSleepPivotR) {
+      rig.eyeSleepPivotR.rotation.z = -0.44 * sadFace;
+      rig.eyeSleepPivotR.position.y = -0.028 - 0.008 * sadFace;
+      rig.eyeSleepPivotR.scale.set(1, 1 - 0.24 * sadFace, 1);
+    }
+
+    // Blissful upturned ^ ^ smiling eyes during petting / paw-licking / happy groove
+    if (rig.eyesHappy) {
+      rig.eyesHappy.visible = happyEyeS > 0.01;
+      rig.eyesHappy.scale.set(happyEyeS, happyEyeS, happyEyeS);
+    }
+
+    // Worried chibi eyebrows (╱  ╲) smoothly appear in overtime
+    const browS = THREE.MathUtils.smoothstep(sadFace, 0.14, 0.80);
+    if (rig.sadBrowPivotL) {
+      rig.sadBrowPivotL.visible = browS > 0.01;
+      rig.sadBrowPivotL.scale.setScalar(Math.max(0.001, browS));
+    }
+    if (rig.sadBrowPivotR) {
+      rig.sadBrowPivotR.visible = browS > 0.01;
+      rig.sadBrowPivotR.scale.setScalar(Math.max(0.001, browS));
+    }
+
+    // Smooth ":3" smile <-> "︵" down-down pout mouth transition
+    if (rig.mouthHappyPivot && rig.mouthSadPivot) {
+      const happyMouthY = (1 - THREE.MathUtils.smoothstep(sadFace, 0.08, 0.50)) * (1 + happyEyeS * 0.14);
+      const sadMouthY = THREE.MathUtils.smoothstep(sadFace, 0.42, 0.86);
+      rig.mouthHappyPivot.visible = happyMouthY > 0.015;
+      rig.mouthHappyPivot.scale.set(1 + happyEyeS * 0.08, Math.max(0.001, happyMouthY), 1);
+      rig.mouthSadPivot.visible = sadMouthY > 0.015;
+      rig.mouthSadPivot.scale.set(1, Math.max(0.001, sadMouthY), 1);
     }
 
     // 2. Skeletal Spine: calm sleep breathing / lively slacking / weary slumped overtime
@@ -909,8 +1100,8 @@ function MoyuDioramaModel({
 
     const perkDir = petMode === 'slacking' ? -0.09 : petMode === 'overtime' ? 0.10 : 0.06;
     const perkHeadRx = Math.sin(perk * Math.PI) * perkDir;
-    const petHeadRx = -pet * 0.07;
-    const petHeadRz = Math.sin(t * 7.5) * 0.08 * pet;
+    const petHeadRx = -pet * 0.06 - touch * 0.06;
+    const petHeadRz = Math.sin(t * 6.5) * 0.06 * pet + Math.sin(t * 5.0) * 0.05 * touch;
 
     const finalHeadRy = THREE.MathUtils.clamp(
       sleepHeadRy * wIdle + fishHeadRy * wFish + otHeadRy * wOt,
@@ -938,7 +1129,7 @@ function MoyuDioramaModel({
     const baseEarOtRzL = 0.52;
     const baseEarOtRzR = 0.62; // extra compensation for tilted overtime head so BOTH ears look clearly droopy!
 
-    const petAirplane = pet * 0.36;
+    const petAirplane = pet * 0.24 + touch * 0.20;
     const pokeAlert = poke * 0.16;
     const earBreath = Math.sin(ph.spine - 0.4) * 0.025;
 
@@ -989,10 +1180,11 @@ function MoyuDioramaModel({
     const fishPawRz = Math.cos(ph.paw) * 0.075 + moodPose.fishPawRz;
     const otPawRx = 0.18 + Math.sin(ph.spine) * 0.01 + moodPose.overtimePawRx;
 
+    const pawRyWeight = auto.mood === 'event_pet_bliss' ? Math.max(wFish, autoEnv) : wFish;
     applyCatSpaceRotation(
       rig.bonePawR,
-      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt - pet * 0.16,
-      fishPawRy * wFish + pet * 0.18,
+      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt - pet * 0.10,
+      fishPawRy * pawRyWeight + pet * 0.14,
       fishPawRz * wFish,
     );
 
@@ -1194,19 +1386,34 @@ function MoyuDioramaModel({
 
   const handleModelPointerMove = (e: { object: THREE.Object3D; point: THREE.Vector3 }) => {
     const hitName = e.object?.name || '';
-    // Gentle stroke back-and-forth across the upper cat head triggers "摸摸头" delight!
-    if (isCatPartName(hitName) && e.point.y > 0.22 && strokeRef.current.cooldown <= 0) {
-      const dx = Math.abs(e.point.x - strokeRef.current.lastX);
-      strokeRef.current.lastX = e.point.x;
-      if (dx > 0.005 && dx < 0.25) {
-        strokeRef.current.accum += dx;
-        if (strokeRef.current.accum > 0.34) {
-          strokeRef.current.accum = 0;
-          strokeRef.current.cooldown = 2.8;
-          petHappyRef.current = 1.0;
-          onPetHead();
+    // Gentle 2D stroke across head, ears, cheeks, or fluffy back triggers dedicated "摸摸头" bliss choreography!
+    if (isCatPartName(hitName) && e.point.y > 0.14) {
+      const sr = strokeRef.current;
+      if (!sr.hasLast) {
+        sr.lastX = e.point.x;
+        sr.lastY = e.point.y;
+        sr.hasLast = true;
+        return;
+      }
+      const dist = Math.hypot(e.point.x - sr.lastX, e.point.y - sr.lastY);
+      sr.lastX = e.point.x;
+      sr.lastY = e.point.y;
+      if (dist > 0.004 && dist < 0.26) {
+        // Immediate soft tactile feedback (ears & head lean gently into cursor while petting!)
+        petTouchRef.current = Math.min(1, petTouchRef.current + dist * 3.8);
+        if (sr.cooldown <= 0) {
+          sr.accum += dist;
+          if (sr.accum > 0.22) {
+            sr.accum = 0;
+            sr.cooldown = 2.6;
+            petHappyRef.current = 1.0;
+            triggerSpecialEvent(autoRef.current, 'event_pet_bliss', 2.9);
+            onPetHead();
+          }
         }
       }
+    } else {
+      strokeRef.current.hasLast = false;
     }
   };
 
@@ -1221,6 +1428,7 @@ function MoyuDioramaModel({
         }}
         onPointerOut={() => {
           document.body.style.cursor = 'default';
+          strokeRef.current.hasLast = false;
         }}
       >
         <primitive object={clonedScene} />

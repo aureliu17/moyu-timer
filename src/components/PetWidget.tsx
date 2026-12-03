@@ -95,7 +95,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
   const todayCompleted = getSessionsForDate(state.sessions, todayKey).reduce((acc, s) => acc + s.earned, 0);
   const { earned: activeEarned } = computeActiveEarned(state, nowMs);
   const todayTotal = todayCompleted + activeEarned;
-  const isNegativeTotal = todayTotal < -0.004;
+  const isNegativeTotal = todayTotal < -0.004 || (isOvertime && todayTotal <= 0.004);
   const activeTag = state.activeSession?.tag || state.settings.currentTag || '放空';
 
   // Fishbowl harvest driven by today's NET slacking duration (20m -> 2nd fish, 45m -> 3rd fish; overtime silently deducts!)
@@ -405,7 +405,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
 
   const handlePetHead = useCallback(() => {
     playPetHeadSound(soundEnabled);
-    showReaction('♡', 'head', 1200);
+    showReaction('♡', 'head', 1800);
   }, [soundEnabled, showReaction]);
 
   const glassClass = isDark ? 'glass-dark' : 'glass-light';
@@ -582,7 +582,11 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
                     : 'bg-[#b5a394]/80'
             }`}
           />
-          <span className={`flex items-baseline gap-0.5 leading-none ${isNegativeTotal ? negativeMoneyText : ''}`}>
+          <span
+            className={`flex items-baseline gap-0.5 leading-none whitespace-nowrap ${
+              isNegativeTotal ? negativeMoneyText : ''
+            }`}
+          >
             <span className={`text-[10px] ${isNegativeTotal ? negativeMoneyText : subText}`}>
               {isNegativeTotal ? '-¥' : '¥'}
             </span>

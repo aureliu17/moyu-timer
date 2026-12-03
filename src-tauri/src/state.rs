@@ -68,6 +68,9 @@ fn default_theme() -> String {
 fn default_skin() -> String {
     "apricot".to_string()
 }
+fn default_cat_name() -> String {
+    "摸鱼猫".to_string()
+}
 fn default_pet_scale() -> f64 {
     1.0
 }
@@ -118,6 +121,8 @@ pub struct AppSettings {
     pub theme: String,
     #[serde(default = "default_skin")]
     pub skin: String,
+    #[serde(default = "default_cat_name")]
+    pub cat_name: String,
     #[serde(default = "default_pet_scale")]
     pub pet_scale: f64,
     #[serde(default = "default_lighting_mode")]
@@ -161,6 +166,7 @@ impl Default for AppSettings {
             current_tag: default_current_tag(),
             theme: default_theme(),
             skin: default_skin(),
+            cat_name: default_cat_name(),
             pet_scale: default_pet_scale(),
             lighting_mode: default_lighting_mode(),
             show_money_always: true,

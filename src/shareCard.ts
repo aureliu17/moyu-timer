@@ -2,8 +2,10 @@ import type { AppState } from './types';
 import {
   computeActiveEarned,
   computeTodayNetSlackingSec,
+  formatCompactTileMoney,
   formatDuration,
   formatSignedMoney,
+  getCatName,
   getHarvestFishCount,
   getHourlyRate,
   getMonthTotals,
@@ -175,7 +177,10 @@ export function renderMonthShareCardDataUrl({
 
   const { dayMap, monthEarned, activeDays } = getMonthTotals(state, year, monthZeroBased, nowMs);
   const hourlyRate = getHourlyRate(state.settings);
-  const coffeeCount = Math.max(0, Math.floor(monthEarned / Math.max(1, state.settings.coffeePrice || 28)));
+  const coffeePrice = Math.max(1, state.settings.coffeePrice || 28);
+  const coffeeCount = Math.max(0, Math.floor(monthEarned / coffeePrice));
+  const lostCoffeeCount = Math.floor(Math.abs(monthEarned) / coffeePrice);
+  const catName = getCatName(state.settings);
   const harvestFish = getHarvestFishCount(computeTodayNetSlackingSec(state, nowMs));
 
   // Compute monthly net duration & top 3 tags
@@ -285,7 +290,7 @@ export function renderMonthShareCardDataUrl({
   ctx.textBaseline = 'middle';
   ctx.font = `600 14px ${FONT_STACK}`;
   ctx.fillStyle = textMain;
-  ctx.fillText('摸鱼小猫', padX + 33, cy + 27);
+  ctx.fillText(catName, padX + 33, cy + 27);
 
   ctx.font = `400 10.5px ${FONT_STACK}`;
   ctx.fillStyle = textSub;
@@ -339,8 +344,13 @@ export function renderMonthShareCardDataUrl({
   ctx.textAlign = 'right';
   const statRightX = padX + ticketW - 14;
   ctx.font = `600 13px ${FONT_STACK}`;
-  ctx.fillStyle = accentPos;
-  ctx.fillText(`≈ ${coffeeCount} 杯咖啡`, statRightX, ticketY + 23);
+  ctx.fillStyle = isMonthNeg ? accentNeg : accentPos;
+  const coffeeText = isMonthNeg
+    ? lostCoffeeCount > 0
+      ? `亏掉 ${lostCoffeeCount} 杯咖啡`
+      : '本月净加班'
+    : `≈ ${coffeeCount} 杯咖啡`;
+  ctx.fillText(coffeeText, statRightX, ticketY + 23);
 
   ctx.font = `400 10.5px ${FONT_STACK}`;
   ctx.fillStyle = textSub;
@@ -397,20 +407,11 @@ export function renderMonthShareCardDataUrl({
 
     ctx.fillStyle = pal.fg;
     ctx.font = `600 10.5px ${FONT_STACK}`;
-    const label =
-      earned <= -0.5
-        ? `-¥${Math.round(Math.abs(earned))}`
-        : earned < -0.004
-          ? '·'
-          : earned >= 0.5
-            ? `¥${Math.round(earned)}`
-            : earned > 0.004
-              ? '·'
-              : '';
+    const label = formatCompactTileMoney(earned);
 
     if (label) {
       ctx.fillText(String(d), tx + colW / 2, ty + 11.5);
-      ctx.font = `500 8.5px ${FONT_STACK}`;
+      ctx.font = `500 ${label.length >= 5 ? 7.8 : 8.5}px ${FONT_STACK}`;
       ctx.fillText(label, tx + colW / 2, ty + 23);
     } else {
       ctx.fillText(String(d), tx + colW / 2, ty + cellH / 2 + 0.5);

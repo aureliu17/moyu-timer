@@ -13,6 +13,7 @@ export interface AppSettings {
   currentTag: string;
   theme: ThemeMode;
   skin: CatSkinId;
+  catName?: string;
   petScale: number; // 0.75 .. 1.45
   lightingMode: LightingMode;
   showMoneyAlways: boolean;

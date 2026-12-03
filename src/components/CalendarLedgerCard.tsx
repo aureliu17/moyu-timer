@@ -11,6 +11,7 @@ import {
   ImageDown,
   Moon,
   Pause,
+  Pencil,
   Pin,
   Play,
   Plus,
@@ -28,9 +29,11 @@ import { CAT_SKINS } from '../skins';
 import {
   computeActiveEarned,
   computeTodayNetSlackingSec,
+  formatCompactTileMoney,
   formatDuration,
   formatSignedMoney,
   formatTimeHM,
+  getCatName,
   getHarvestFishCount,
   getHourlyRate,
   getMonthTotals,
@@ -117,6 +120,8 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const [selectedKey, setSelectedKey] = useState(todayKey);
   const [newTagText, setNewTagText] = useState('');
   const [recordingBossKey, setRecordingBossKey] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const shareTimerRef = useRef<number | null>(null);
   const bossBtnRef = useRef<HTMLButtonElement>(null);
@@ -182,7 +187,8 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
       monthZeroBased: viewMonth,
       nowMs,
     });
-    const fileName = `摸鱼手账-${viewYear}-${String(viewMonth + 1).padStart(2, '0')}.png`;
+    const safeCat = getCatName(state.settings);
+    const fileName = `${safeCat}-手账-${viewYear}-${String(viewMonth + 1).padStart(2, '0')}.png`;
 
     let label = '已存图';
     if (window.moyuAPI) {
@@ -215,7 +221,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const { durationSec: activeSec, earned: activeEarned, kind: activeKind } = computeActiveEarned(state, nowMs);
   const isOvertimeActive = Boolean(state.activeSession && activeKind === 'overtime');
   const todayTotal = todayCompleted + activeEarned;
-  const isTodayNegative = todayTotal < -0.004;
+  const isTodayNegative = todayTotal < -0.004 || (isOvertimeActive && todayTotal <= 0.004);
   const netSlackingSec = computeTodayNetSlackingSec(state, nowMs);
   const harvestFishCount = getHarvestFishCount(netSlackingSec);
   const isNowOvertimeHour = isOvertimeNow(nowMs, state.settings);
@@ -233,7 +239,11 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const selectedDayInfo = dayMap.get(selectedKey) || { earned: 0, durationSec: 0 };
   const isSelectedToday = selectedKey === todayKey;
   const hourlyRate = getHourlyRate(state.settings);
-  const coffeeCount = Math.max(0, Math.floor(monthEarned / Math.max(1, state.settings.coffeePrice || 28)));
+  const coffeePrice = Math.max(1, state.settings.coffeePrice || 28);
+  const isMonthNegative = monthEarned < -0.004;
+  const coffeeCount = Math.max(0, Math.floor(monthEarned / coffeePrice));
+  const lostCoffeeCount = Math.floor(Math.abs(monthEarned) / coffeePrice);
+  const displayCatName = getCatName(state.settings);
   const currentScale = state.settings.petScale ?? 1.0;
   const lightingMode = state.settings.lightingMode ?? 'auto';
 
@@ -373,9 +383,9 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         />
       ) : (
         <>
-          {/* Cozy Stationery Top Bar: Title + Warm Segmented Tabs */}
+      {/* Cozy Stationery Top Bar: Editable Cat Name + Warm Segmented Tabs */}
       <div className="flex items-center justify-between gap-1.5 pb-2.5 shrink-0">
-        <div className="flex items-center gap-1.5 pl-0.5 shrink-0 whitespace-nowrap">
+        <div className="flex items-center gap-1.5 pl-0.5 min-w-0">
           <span
             className={`w-2.5 h-2.5 rounded-full shrink-0 ${
               isOvertimeActive
@@ -387,7 +397,44 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                     : 'bg-[#6ec2bd]'
             }`}
           />
-          <span className="text-[13px] font-semibold tracking-tight whitespace-nowrap">摸鱼猫</span>
+          {editingName ? (
+            <input
+              type="text"
+              autoFocus
+              maxLength={10}
+              value={nameDraft}
+              placeholder="摸鱼猫"
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={() => {
+                updateSettings({ catName: nameDraft.trim().slice(0, 10) || '摸鱼猫' });
+                setEditingName(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  updateSettings({ catName: nameDraft.trim().slice(0, 10) || '摸鱼猫' });
+                  setEditingName(false);
+                } else if (e.key === 'Escape') {
+                  setEditingName(false);
+                }
+              }}
+              className={`w-[74px] px-1.5 py-0.5 rounded-[8px] border text-[12px] font-semibold outline-none ${inputBg}`}
+            />
+          ) : (
+            <button
+              type="button"
+              aria-label="修改小猫名字"
+              onClick={() => {
+                setNameDraft(displayCatName);
+                setEditingName(true);
+              }}
+              className="group flex items-center gap-1 min-w-0 cursor-pointer rounded-md px-0.5 -mx-0.5 transition hover:opacity-85"
+            >
+              <span className="text-[13px] font-semibold tracking-tight truncate max-w-[66px]">
+                {displayCatName}
+              </span>
+              <Pencil className={`w-2.5 h-2.5 shrink-0 opacity-35 group-hover:opacity-85 transition ${subText}`} />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -478,39 +525,51 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
       {!showGuide && activeTab === 'journal' && (
         <div className="flex-1 overflow-y-auto thin-scroll pr-0.5 min-h-0">
           {/* Warm Linen Harvest Summary Ticket */}
-          <div className={`${wellClass} rounded-[18px] px-3.5 py-2 flex items-center justify-between`}>
-            <div>
+          <div className={`${wellClass} rounded-[18px] px-3.5 py-2 flex items-center justify-between gap-2`}>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className={`text-[11px] ${subText}`}>今日小鱼干</span>
+                <span className={`text-[11px] whitespace-nowrap ${isTodayNegative ? overtimeMoney : subText}`}>
+                  {isTodayNegative ? '今日倒扣' : '今日小鱼干'}
+                </span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full tabular ${
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full tabular whitespace-nowrap ${
                     isDark ? 'bg-[#334b49] text-[#c7eeea]' : 'bg-[#ddf2ef] text-[#2c6d68]'
                   }`}
                 >
                   🐟 ×{harvestFishCount}
                 </span>
               </div>
-              <div className={`flex items-baseline gap-0.5 mt-0.5 ${isTodayNegative ? overtimeMoney : ''}`}>
+              <div
+                className={`flex items-baseline gap-0.5 mt-0.5 whitespace-nowrap ${
+                  isTodayNegative ? overtimeMoney : ''
+                }`}
+              >
                 <span className={`text-xs font-medium ${isTodayNegative ? overtimeMoney : subText}`}>
                   {isTodayNegative ? '-¥' : '¥'}
                 </span>
-                <span className="text-[24px] font-semibold tracking-tight tabular leading-none">
+                <span className="text-[23px] font-semibold tracking-tight tabular leading-none">
                   {Math.abs(todayTotal).toFixed(2)}
                 </span>
               </div>
             </div>
 
-            <div className={`pl-3 border-l border-dashed ${divider} text-right`}>
-              <div className={`text-[11px] ${subText}`}>{viewMonth + 1}月攒下</div>
+            <div className={`pl-3 border-l border-dashed ${divider} text-right shrink-0`}>
+              <div className={`text-[11px] whitespace-nowrap ${isMonthNegative ? overtimeMoney : subText}`}>
+                {viewMonth + 1}月{isMonthNegative ? '倒扣' : '攒下'}
+              </div>
               <div
-                className={`text-sm font-semibold tabular mt-0.5 ${
-                  monthEarned < -0.004 ? overtimeMoney : accentMoney
+                className={`text-sm font-semibold tabular mt-0.5 whitespace-nowrap ${
+                  isMonthNegative ? overtimeMoney : accentMoney
                 }`}
               >
                 {formatSignedMoney(monthEarned)}
               </div>
-              <div className={`text-[10.5px] ${subText}`}>
-                {activeDays}天 · ≈ {coffeeCount}杯咖啡
+              <div className={`text-[10.5px] whitespace-nowrap ${subText}`}>
+                {isMonthNegative
+                  ? lostCoffeeCount > 0
+                    ? `${activeDays}天 · 亏掉 ${lostCoffeeCount}杯咖啡`
+                    : `${activeDays}天 · 净加班`
+                  : `${activeDays}天 · ≈ ${coffeeCount}杯咖啡`}
               </div>
             </div>
           </div>
@@ -586,12 +645,14 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               const isSelected = cell.key === selectedKey;
               const isToday = cell.key === todayKey;
 
+              const tileLabel = formatCompactTileMoney(earned);
+
               return (
                 <button
                   key={cell.key}
                   type="button"
                   onClick={() => setSelectedKey(cell.key!)}
-                  className={`h-[31px] rounded-[10px] flex flex-col items-center justify-center leading-none transition cursor-pointer hover:scale-[1.04] ${getHeatClass(
+                  className={`h-[31px] rounded-[10px] px-0.5 flex flex-col items-center justify-center leading-none overflow-hidden transition cursor-pointer hover:scale-[1.04] ${getHeatClass(
                     earned,
                   )} ${
                     isSelected
@@ -603,18 +664,16 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                         : ''
                   }`}
                 >
-                  <span className="text-[11px] font-medium">{cell.day}</span>
-                  <span className="text-[9px] opacity-85 tabular mt-0.5">
-                    {earned <= -0.5
-                      ? `-¥${Math.round(Math.abs(earned))}`
-                      : earned < -0.004
-                        ? '·'
-                        : earned >= 0.5
-                          ? `¥${Math.round(earned)}`
-                          : earned > 0.004
-                            ? '·'
-                            : ''}
-                  </span>
+                  <span className="text-[11px] font-medium leading-none">{cell.day}</span>
+                  {tileLabel && (
+                    <span
+                      className={`${
+                        tileLabel.length >= 5 ? 'text-[8px] tracking-tighter' : 'text-[9px]'
+                      } opacity-90 tabular whitespace-nowrap leading-none mt-0.5`}
+                    >
+                      {tileLabel}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -629,8 +688,12 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               isDark ? 'bg-[#261e1a]/95' : 'bg-[#fbf4e9]/95'
             }`}
           >
-            <span className="font-semibold">{selectedLabel}</span>
-            <span className={`tabular text-[11px] ${selectedDayInfo.earned < -0.004 ? overtimeMoney : subText}`}>
+            <span className="font-semibold whitespace-nowrap">{selectedLabel}</span>
+            <span
+              className={`tabular text-[11px] whitespace-nowrap ${
+                selectedDayInfo.earned < -0.004 ? overtimeMoney : subText
+              }`}
+            >
               {selectedDayInfo.durationSec > 0
                 ? `${formatDuration(selectedDayInfo.durationSec)} · ${formatSignedMoney(selectedDayInfo.earned)}`
                 : '今天很安静'}
@@ -661,8 +724,10 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                   <span className={`tabular text-[11px] ${subText} shrink-0`}>{formatDuration(activeSec)}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className={`font-semibold tabular ${isOvertimeActive ? overtimeMoney : accentMoney}`}>
-                    {formatSignedMoney(activeEarned, true)}
+                  <span className={`font-semibold tabular whitespace-nowrap ${isOvertimeActive ? overtimeMoney : accentMoney}`}>
+                    {isOvertimeActive
+                      ? `-¥${Math.abs(activeEarned).toFixed(2)}`
+                      : formatSignedMoney(activeEarned, true)}
                   </span>
                   <button
                     type="button"
@@ -738,9 +803,27 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
         </div>
       )}
 
-      {/* TAB 2: COLLECTIBLE CAT STUDIO (6 Skins + Pet Size + Lighting) */}
+      {/* TAB 2: COLLECTIBLE CAT STUDIO (Name + 6 Skins + Pet Size + Lighting) */}
       {!showGuide && activeTab === 'skins' && (
         <div className="flex-1 overflow-y-auto thin-scroll space-y-3.5 pr-0.5 text-xs min-h-0">
+          {/* Custom Cat Name */}
+          <div className={`${wellClass} rounded-[16px] px-3 py-2 flex items-center justify-between gap-2`}>
+            <span className="font-semibold shrink-0">名字</span>
+            <input
+              type="text"
+              maxLength={10}
+              value={state.settings.catName ?? '摸鱼猫'}
+              placeholder="给小猫起个名字"
+              onChange={(e) => updateSettings({ catName: e.target.value.slice(0, 10) })}
+              onBlur={(e) => {
+                const cleaned = e.target.value.trim().slice(0, 10);
+                if (!cleaned) updateSettings({ catName: '摸鱼猫' });
+                else if (cleaned !== state.settings.catName) updateSettings({ catName: cleaned });
+              }}
+              className={`w-36 px-2.5 py-1 rounded-[10px] border text-right text-[12px] font-medium outline-none ${inputBg}`}
+            />
+          </div>
+
           {/* Skin Collection Grid */}
           <div className="space-y-2">
             <div className="font-semibold px-0.5">毛色</div>

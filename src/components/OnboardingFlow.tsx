@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppSettings, AppState, SalaryMode } from '../types';
-import { getHourlyRate, isOvernightRange } from '../store';
+import { getCatName, getHourlyRate, isOvernightRange } from '../store';
 import { CAT_SKINS } from '../skins';
 import { TimePickerPill } from './TimePickerPill';
 
@@ -53,6 +53,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const lunchEndTime = state.settings.lunchEndTime || '13:30';
   const isNightShift = isOvernightRange(workStartTime, workEndTime);
   const hasTriedClickingCat = Boolean(state.activeSession);
+  const catName = getCatName(state.settings);
 
   const primaryBtn = isDark
     ? 'bg-[#ea8442] text-[#fffaf2] hover:bg-[#f09050] shadow-[0_6px_16px_rgba(234,132,66,0.28)]'
@@ -119,9 +120,24 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               <h2 className="text-[15px] font-bold tracking-tight">欢迎使用摸鱼小猫</h2>
             </div>
 
-            {/* Live 3D Coat Picker */}
+            {/* Live 3D Coat Picker + Name */}
             <div className={`${wellClass} rounded-[18px] p-2.5 space-y-2`}>
-              <div className="px-0.5 text-[11.5px] font-medium">选择毛色</div>
+              <label className="flex items-center justify-between gap-2 px-0.5 text-[11.5px]">
+                <span className="font-medium shrink-0">给小猫起个名字</span>
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={state.settings.catName ?? '摸鱼猫'}
+                  placeholder="摸鱼猫"
+                  onChange={(e) => onUpdateSettings({ catName: e.target.value.slice(0, 10) })}
+                  onBlur={(e) => {
+                    const cleaned = e.target.value.trim().slice(0, 10);
+                    if (!cleaned) onUpdateSettings({ catName: '摸鱼猫' });
+                    else if (cleaned !== state.settings.catName) onUpdateSettings({ catName: cleaned });
+                  }}
+                  className={`w-32 px-2.5 py-1 rounded-[10px] border text-right text-[12px] font-medium outline-none ${inputBg}`}
+                />
+              </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {CAT_SKINS.map((sk) => {
                   const selected = state.settings.skin === sk.id;
@@ -455,7 +471,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   hasTriedClickingCat ? 'bg-[#3cb39c] animate-pulse' : 'bg-[#ea8442] animate-pulse'
                 }`}
               />
-              <span>{hasTriedClickingCat ? '已开始计时，再点小猫可暂停' : '现在可以直接点旁边小猫试试'}</span>
+              <span>
+                {hasTriedClickingCat
+                  ? `已开始计时，再点「${catName}」可暂停`
+                  : `现在可以直接点旁边的「${catName}」试试`}
+              </span>
             </div>
           </div>
         )}

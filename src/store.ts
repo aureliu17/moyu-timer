@@ -12,6 +12,7 @@ export const DEFAULT_STATE: AppState = {
     currentTag: '放空',
     theme: 'light',
     skin: 'apricot',
+    catName: '摸鱼猫',
     petScale: 1.0,
     lightingMode: 'auto',
     showMoneyAlways: true,
@@ -140,11 +141,28 @@ export function formatDuration(sec: number): string {
   return `${r}s`;
 }
 
+export function getCatName(settings?: Pick<AppSettings, 'catName'> | null): string {
+  const raw = (settings?.catName ?? '').trim();
+  return raw ? raw.slice(0, 10) : '摸鱼猫';
+}
+
 export function formatSignedMoney(amount: number, showPlus = false): string {
   const abs = Math.abs(amount).toFixed(2);
   if (amount < -0.004) return `-¥${abs}`;
   if (showPlus && amount > 0.004) return `+¥${abs}`;
   return `¥${abs}`;
+}
+
+export function formatCompactTileMoney(earned: number): string {
+  const abs = Math.abs(earned);
+  if (abs <= 0.004) return '';
+  if (abs < 0.5) return earned < 0 ? '-·' : '·';
+  const sign = earned < 0 ? '-' : '';
+  if (abs >= 1000) {
+    const k = (abs / 1000).toFixed(abs >= 10000 ? 0 : 1).replace(/\.0$/, '');
+    return `${sign}¥${k}k`;
+  }
+  return `${sign}¥${Math.round(abs)}`;
 }
 
 export function computeActiveEarned(
