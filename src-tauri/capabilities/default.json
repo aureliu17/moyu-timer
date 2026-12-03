@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capabilities for Moyu Timer pet and card windows",
+  "windows": ["pet", "card"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "dialog:default",
+    "global-shortcut:default",
+    "autostart:default"
+  ]
+}

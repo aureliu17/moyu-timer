@@ -1,6 +1,6 @@
 {
   "name": "moyu-timer",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "private": true,
   "description": "极简 3D 治愈桌宠摸鱼计时器",
   "author": "aureliu17",
@@ -9,58 +9,20 @@
     "type": "git",
     "url": "https://github.com/aureliu17/moyu-timer.git"
   },
-  "main": "electron/main.cjs",
   "scripts": {
     "dev:web": "vite --host 127.0.0.1 --port 5173",
-    "dev:electron": "wait-on http://127.0.0.1:5173 && cmd /c \"set MOYU_DEV=1&& electron .\"",
-    "dev": "concurrently -k \"npm run dev:web\" \"npm run dev:electron\"",
+    "dev": "tauri dev",
+    "dev:tauri": "tauri dev",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "start": "electron .",
-    "pack:win": "vite build && electron-builder --win portable --x64"
-  },
-  "build": {
-    "appId": "com.moyu.timer",
-    "productName": "摸鱼小猫",
-    "compression": "normal",
-    "electronLanguages": [
-      "zh-CN",
-      "en-US"
-    ],
-    "afterPack": "scripts/afterPack.cjs",
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "package.json",
-      "!dist/**/*.map",
-      "!node_modules/**/*"
-    ],
-    "asar": true,
-    "asarUnpack": [
-      "electron/tray-icon.png"
-    ],
-    "win": {
-      "icon": "build/icon.ico",
-      "target": [
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "portable": {
-      "artifactName": "摸鱼小猫-绿色便携版.exe"
-    }
+    "build:tauri": "tauri build",
+    "build:tauri:win": "tauri build --bundles nsis",
+    "build:tauri:mac": "tauri build --bundles dmg"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.8",
     "@react-three/fiber": "^9.1.2",
+    "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -68,16 +30,13 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19.1.5",
     "@types/react-dom": "^19.1.5",
     "@types/three": "^0.176.0",
     "@vitejs/plugin-react": "^4.5.0",
-    "concurrently": "^9.1.2",
-    "electron": "^36.3.1",
-    "electron-builder": "^26.0.12",
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3",
-    "vite": "^6.4.6",
-    "wait-on": "^8.0.3"
+    "vite": "^6.4.6"
   }
 }

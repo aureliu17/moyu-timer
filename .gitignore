@@ -2,6 +2,8 @@
 node_modules/
 dist/
 release/
+src-tauri/target/
+src-tauri/gen/
 
 # Logs & OS files
 *.log

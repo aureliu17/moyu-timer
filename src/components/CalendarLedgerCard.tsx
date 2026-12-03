@@ -68,7 +68,8 @@ const SCALE_PRESETS = [
  */
 function keyEventToAccelerator(e: KeyboardEvent): string | null {
   const mods: string[] = [];
-  if (e.ctrlKey || e.metaKey) mods.push('Ctrl');
+  if (e.metaKey) mods.push('Cmd');
+  if (e.ctrlKey) mods.push('Ctrl');
   if (e.altKey) mods.push('Alt');
   if (e.shiftKey) mods.push('Shift');
   if (mods.length === 0) return null;

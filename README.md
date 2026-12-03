@@ -9,11 +9,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-fast.zip"><strong>⚡ 下载免解压秒开版 (.zip 推荐)</strong></a>
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe"><strong>⚡ Windows 绿色单文件版 (~6 MB 推荐)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe"><strong>⬇️ 下载单文件便携版 (.exe)</strong></a>
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-setup.exe"><strong>⬇️ Windows 安装版</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/aureliu17/moyu-timer/releases/latest">全部版本</a>
+  <a href="https://github.com/aureliu17/moyu-timer/releases/latest">全部版本 (Win / macOS)</a>
 </p>
 
 ---
@@ -26,10 +26,14 @@
 
 ---
 
-## 下载使用（Windows）
+## 下载使用
 
-- **⚡ 免解压秒开版（推荐）**：[Moyu-Timer-win-fast.zip](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-fast.zip)（解压一次后双击 `摸鱼小猫.exe`，启动更快）
-- **⬇️ 单文件便携版**：[Moyu-Timer-win-portable.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe)（无需安装，单文件双击即用）
+### Windows
+- **⚡ 绿色单文件版（推荐）**：[Moyu-Timer-win-portable.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-portable.exe)（约 `6 MB`，无需安装、免解压秒开）
+- **⬇️ 安装版（老系统兜底）**：[Moyu-Timer-win-setup.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-setup.exe)（若极旧 Win10 缺少系统 WebView2，会自动引导补装）
+
+### macOS（Apple Silicon / Intel）
+- 前往 [Releases 最新版本](https://github.com/aureliu17/moyu-timer/releases/latest) 下载对应芯片的 `.dmg` 安装包（约 `6–8 MB`，菜单栏常驻、不占 Dock）。
 
 ---
 
@@ -58,11 +62,13 @@
 
 ## 本地开发与打包
 
+需本机安装 Node.js 20+ 与 Rust 工具链（Windows 另需 VS C++ Build Tools）：
+
 ```bash
 npm install
-npm run dev       # 开发模式
-npm run build     # 构建前端
-npm run pack:win  # 打包 Windows 便携版（输出到 release/）
+npm run dev:tauri        # Tauri v2 开发模式
+npm run build:tauri:win  # 打包 Windows 单文件版 + NSIS 安装版
+npm run build:tauri:mac  # 打包 macOS .dmg（需在 Mac 上执行）
 ```
 
 如需用 Blender 重新生成 3D 模型与 AO 贴图：
@@ -73,7 +79,7 @@ blender --background --factory-startup --python blender/build_moyu_v4_fine.py
 
 ## 技术栈
 
-Electron · React · TypeScript · Tailwind CSS · Three.js (`@react-three/fiber`) · Blender
+Tauri v2 (Rust) · React · TypeScript · Tailwind CSS · Three.js (`@react-three/fiber`) · Blender
 
 ## License
 

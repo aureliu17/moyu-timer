@@ -193,6 +193,7 @@ export function App() {
             nowMs={nowMs}
             onUpdateState={commitState}
             onToggleFishing={handleToggleFishing}
+            onClose={() => window.moyuAPI?.closeCard()}
           />
         </Suspense>
       </div>

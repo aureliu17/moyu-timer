@@ -148,7 +148,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
           hoverOffTimerRef.current = window.setTimeout(() => {
             setHovered(false);
             hoverOffTimerRef.current = null;
-          }, 420);
+          }, 480);
         }
       }
     },
@@ -175,10 +175,28 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     };
 
     window.addEventListener('mousemove', onMouseMove, { passive: true });
-    document.documentElement.addEventListener('mouseleave', onMouseLeave);
+    // In Tauri, setIgnoreMouseEvents(true) triggers a synthetic OS WM_MOUSELEAVE even while the
+    // cursor is still inside the window crossing a transparent gap toward the top hover buttons.
+    // Let Rust's authoritative `onCursorProbe` (`inside: false`) handle real window exit instead!
+    const useDomMouseLeave = !window.moyuAPI?.isTauri;
+    if (useDomMouseLeave) {
+      document.documentElement.addEventListener('mouseleave', onMouseLeave);
+    }
+    // Tauri v2 cross-platform cursor probe (drives exact pixel hit-testing even while click-through is ON!)
+    const unsubProbe = window.moyuAPI?.onCursorProbe?.(({ x, y, inside }) => {
+      if (isDraggingRef.current) return;
+      if (inside) {
+        evaluateHitAt(x, y);
+      } else {
+        onMouseLeave();
+      }
+    });
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
-      document.documentElement.removeEventListener('mouseleave', onMouseLeave);
+      if (useDomMouseLeave) {
+        document.documentElement.removeEventListener('mouseleave', onMouseLeave);
+      }
+      unsubProbe?.();
     };
   }, [evaluateHitAt, updateIgnoreMouse]);
 

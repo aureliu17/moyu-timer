@@ -55,10 +55,13 @@ export interface AppState {
 
 export interface MoyuAPI {
   isElectron: boolean;
+  isTauri?: boolean;
   getState: () => Promise<AppState>;
   saveState: (nextState: AppState) => Promise<AppState>;
   onStateUpdated: (callback: (state: AppState) => void) => () => void;
   onVisibilityChanged: (callback: (visible: boolean) => void) => () => void;
+  /** Emitted by Tauri Rust cursor watcher while click-through is enabled (client CSS coords inside pet window) */
+  onCursorProbe?: (callback: (pos: { x: number; y: number; inside: boolean }) => void) => () => void;
   toggleCard: () => void;
   closeCard: () => void;
   movePetBy: (dx: number, dy: number) => void;
