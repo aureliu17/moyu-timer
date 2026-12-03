@@ -589,8 +589,8 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
 
           {/* Sticky Selected Day Header (stays pinned cleanly when scrolling long daily logs!) */}
           <div
-            className={`sticky top-0 z-10 flex items-center justify-between py-2 px-0.5 text-xs ${
-              isDark ? 'bg-[#261f1b]' : 'bg-[#fcf7ef]'
+            className={`sticky top-0 z-10 flex items-center justify-between py-2 px-0.5 text-xs backdrop-blur-xs ${
+              isDark ? 'bg-[#261e1a]/95' : 'bg-[#fbf4e9]/95'
             }`}
           >
             <span className="font-semibold">{selectedLabel}</span>

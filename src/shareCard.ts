@@ -35,61 +35,120 @@ function drawMiniCatBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number,
   ctx.save();
   // Soft circular warm medallion
   ctx.beginPath();
-  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
-  ctx.fillStyle = isDark ? '#3a2f28' : '#f6ead9';
+  ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+  ctx.fillStyle = isDark ? '#3a2f28' : '#f5e7d3';
   ctx.fill();
 
-  // Ears
-  ctx.fillStyle = '#eb9350';
+  // Plump rounded ears
+  ctx.fillStyle = '#f89842';
+  for (const sgn of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + sgn * 8.2, cy - 1.2);
+    ctx.quadraticCurveTo(cx + sgn * 8.6, cy - 9.8, cx + sgn * 6.0, cy - 9.4);
+    ctx.quadraticCurveTo(cx + sgn * 3.0, cy - 8.6, cx + sgn * 1.6, cy - 4.8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft peach inner ear
+    ctx.fillStyle = '#ffc9b0';
+    ctx.beginPath();
+    ctx.moveTo(cx + sgn * 6.8, cy - 2.6);
+    ctx.quadraticCurveTo(cx + sgn * 6.9, cy - 7.3, cx + sgn * 5.4, cy - 7.1);
+    ctx.quadraticCurveTo(cx + sgn * 3.8, cy - 6.6, cx + sgn * 3.2, cy - 4.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f89842';
+  }
+
+  // V3 Double Crown Ahoge Tufts (soft rounded cowlick curls)
+  ctx.fillStyle = '#ffa248';
   ctx.beginPath();
-  ctx.moveTo(cx - 8, cy - 2);
-  ctx.lineTo(cx - 6.5, cy - 9.5);
-  ctx.lineTo(cx - 1.5, cy - 5);
+  ctx.moveTo(cx - 1.4, cy - 5.2);
+  ctx.quadraticCurveTo(cx - 3.0, cy - 9.6, cx - 0.3, cy - 10.2);
+  ctx.quadraticCurveTo(cx + 0.7, cy - 8.2, cx + 0.5, cy - 5.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx + 0.4, cy - 5.4);
+  ctx.quadraticCurveTo(cx + 2.5, cy - 8.6, cx + 3.0, cy - 7.2);
+  ctx.quadraticCurveTo(cx + 2.0, cy - 5.8, cx + 1.2, cy - 5.0);
   ctx.closePath();
   ctx.fill();
 
+  // V3 Fluffy Double Cheek Fur Tufts (soft plush puffs on left & right)
+  ctx.fillStyle = '#fff6e8';
+  for (const sgn of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + sgn * 8.4, cy + 1.2, 2.5, 1.5, sgn * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx + sgn * 7.8, cy + 3.3, 2.2, 1.35, sgn * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cream plush head
   ctx.beginPath();
-  ctx.moveTo(cx + 8, cy - 2);
-  ctx.lineTo(cx + 6.5, cy - 9.5);
-  ctx.lineTo(cx + 1.5, cy - 5);
-  ctx.closePath();
+  ctx.ellipse(cx, cy + 1.3, 8.7, 7.2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff6e8';
   ctx.fill();
 
-  // Cream head
+  // Sunny tangerine forehead cap + 3 delicate tabby stripes (high & soft)
+  ctx.save();
   ctx.beginPath();
-  ctx.ellipse(cx, cy + 1, 8.6, 7.2, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#fff3e2';
+  ctx.ellipse(cx, cy + 1.3, 8.7, 7.2, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#ffa54d';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 5.2, 9.6, 4.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#e58130';
+  ctx.lineWidth = 1.05;
+  ctx.lineCap = 'round';
+  for (const dx of [-2.3, 0, 2.3]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + dx, cy - 6.0);
+    ctx.lineTo(cx + dx * 0.85, cy - 3.6);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Soft warm peach blush ovals
+  ctx.fillStyle = 'rgba(255, 138, 128, 0.56)';
+  ctx.beginPath();
+  ctx.ellipse(cx - 5.0, cy + 3.1, 2.0, 1.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + 5.0, cy + 3.1, 2.0, 1.2, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Forehead apricot patch
-  ctx.beginPath();
-  ctx.ellipse(cx + 3.2, cy - 3.6, 4.2, 2.5, 0.35, 0, Math.PI * 2);
-  ctx.fillStyle = '#f09950';
-  ctx.fill();
+  // Bright glossy espresso-dark eyes with cute V3 white catchlights
+  for (const sgn of [-1, 1]) {
+    const ex = cx + sgn * 3.35;
+    const ey = cy + 1.1;
+    ctx.fillStyle = '#3d251b';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 1.55, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Cheek blush
-  ctx.fillStyle = 'rgba(244, 144, 135, 0.65)';
-  ctx.beginPath();
-  ctx.ellipse(cx - 4.8, cy + 2.4, 2.1, 1.3, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + 4.8, cy + 2.4, 2.1, 1.3, 0, 0, Math.PI * 2);
-  ctx.fill();
+    // Primary catchlight sparkle
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath();
+    ctx.arc(ex - 0.5, ey - 0.55, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Cute sleepy arc eyes
-  ctx.strokeStyle = '#5a3e31';
-  ctx.lineWidth = 1.25;
+  // Tiny pink triangle-dot nose + subtle :3 smile
+  ctx.fillStyle = '#ff8a82';
+  ctx.beginPath();
+  ctx.arc(cx, cy + 2.65, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#7b5342';
+  ctx.lineWidth = 0.85;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(cx - 3.2, cy + 0.5, 1.7, 0.2, Math.PI - 0.2);
+  ctx.arc(cx - 0.95, cy + 3.55, 0.95, 0.15, Math.PI - 0.35);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(cx + 3.2, cy + 0.5, 1.7, 0.2, Math.PI - 0.2);
+  ctx.arc(cx + 0.95, cy + 3.55, 0.95, 0.35, Math.PI - 0.15);
   ctx.stroke();
-
-  // Tiny pink nose dot
-  ctx.fillStyle = '#e88b82';
-  ctx.beginPath();
-  ctx.arc(cx, cy + 2.1, 0.9, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 

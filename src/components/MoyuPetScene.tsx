@@ -7,6 +7,15 @@ import type { CatSkinId, LightingMode } from '../types';
 import { getSkinPalette } from '../skins';
 import { getTimeBand, LIGHT_PRESETS, type TimeBand } from '../lighting';
 import {
+  createFurShellMaterial,
+  createFurStrandTexture,
+  createJewelWaterMaterial,
+  createPainterlyBrushBumpTexture,
+  createPainterlyCatBaseMaterial,
+  createStylizedGlassMaterial,
+  type PainterlyFurSharedUniforms,
+} from '../painterlyFur';
+import {
   cancelActiveMood,
   createDirectorState,
   evaluateBehaviorOffsets,
@@ -67,9 +76,14 @@ interface RigRefs {
   boneRoot?: BoneBind;
   boneSpine?: BoneBind;
   boneHead?: BoneBind;
+  boneEarL?: BoneBind;
+  boneEarR?: BoneBind;
   bonePawR?: BoneBind;
+  bonePawRWrist?: BoneBind;
+  bonePawL?: BoneBind;
   boneTail1?: BoneBind;
   boneTail2?: BoneBind;
+  boneTail3?: BoneBind;
   eyesAwake?: THREE.Object3D;
   eyesSleep?: THREE.Object3D;
   fishOrbit?: THREE.Object3D;
@@ -79,6 +93,7 @@ interface RigRefs {
   extraFish: ExtraFishRig[];
   catEyeMats: THREE.MeshPhysicalMaterial[];
   catLashMats: THREE.MeshStandardMaterial[];
+  catPawPadMats: THREE.MeshPhysicalMaterial[];
   catColorCaches: CatMeshColorCache[];
   ripples: THREE.Object3D[];
   bubbles: Array<{ obj: THREE.Object3D; basePos: THREE.Vector3 }>;
@@ -90,12 +105,13 @@ const AO_TEX_URL = './models/cat_ao.png';
 const SRC_CREAM = new THREE.Color('#FFF5E6');
 const SRC_APRICOT = new THREE.Color('#F29A4E');
 const SRC_BLUSH = new THREE.Color('#F7948B');
-const WATER_BASE_COLOR = new THREE.Color('#42dce8');
-const WATER_BASE_EMISSIVE = new THREE.Color('#2ec9db');
+const WATER_BASE_COLOR = new THREE.Color('#1ae6f5');
+const WATER_BASE_EMISSIVE = new THREE.Color('#0ecde2');
 const WATER_OVERTIME_COLOR = new THREE.Color('#5a7db6');
 const WATER_OVERTIME_EMISSIVE = new THREE.Color('#3b5a96');
 const OVERTIME_LIGHT_COLOR = new THREE.Color('#6f8ed8');
 const OVERTIME_FISH_EMISSIVE = new THREE.Color('#6b85c6');
+const FUR_SHELL_COUNT = 10;
 
 function createSoftShadowTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -219,18 +235,30 @@ function MoyuDioramaModel({
   const clockMetaRef = useRef({ lastCheck: -999, isFridayAfternoon: false, isAfternoonSlump: false });
 
   const blinkTimerRef = useRef(2.8);
+  const earTwitchRef = useRef({ side: 1 as -1 | 1, timer: 2.2, elapsed: 0, active: false, duration: 0.28 });
   const pointerSmoothRef = useRef({ x: 0, y: 0 });
   const baseFishYRef = useRef(0.455);
   const fishYawRef = useRef(0);
   const extraScalesRef = useRef([0.001, 0.001]);
 
   const shadowTex = useMemo(() => createSoftShadowTexture(), []);
+  const furTex = useMemo(() => createFurStrandTexture(), []);
+  const brushBumpTex = useMemo(() => createPainterlyBrushBumpTexture(), []);
+  const furUniformsRef = useRef<PainterlyFurSharedUniforms>({
+    uShadowTint: { value: new THREE.Color('#E57446') },
+    uRimTint: { value: new THREE.Color('#FFE8B0') },
+    uFaceCenter: { value: new THREE.Vector3(-0.15, 0.18, 0.28) },
+    uPawPadCenter: { value: new THREE.Vector3(-0.24, -0.19, 0.16) },
+    uOvertime: { value: 0 },
+  });
 
   useEffect(() => {
     return () => {
       shadowTex.dispose();
+      furTex.dispose();
+      brushBumpTex.dispose();
     };
-  }, [shadowTex]);
+  }, [shadowTex, furTex, brushBumpTex]);
 
   useEffect(() => {
     aoTex.flipY = false;
@@ -248,6 +276,7 @@ function MoyuDioramaModel({
       bubbles: [],
       catEyeMats: [],
       catLashMats: [],
+      catPawPadMats: [],
       catColorCaches: [],
     };
 
@@ -261,12 +290,19 @@ function MoyuDioramaModel({
     refs.boneRoot = bindIfFound('Bone_Root');
     refs.boneSpine = bindIfFound('Bone_Spine');
     refs.boneHead = bindIfFound('Bone_Head');
+    refs.boneEarL = bindIfFound('Bone_Ear_L');
+    refs.boneEarR = bindIfFound('Bone_Ear_R');
     refs.bonePawR = bindIfFound('Bone_Paw_R');
+    refs.bonePawRWrist = bindIfFound('Bone_Paw_R_Wrist');
+    refs.bonePawL = bindIfFound('Bone_Paw_L');
     refs.boneTail1 = bindIfFound('Bone_Tail_1');
     refs.boneTail2 = bindIfFound('Bone_Tail_2');
+    refs.boneTail3 = bindIfFound('Bone_Tail_3');
 
     let primaryFishRoot: THREE.Object3D | undefined;
     let dioramaRoot: THREE.Object3D = clone;
+    let catSkinnedMesh: THREE.SkinnedMesh | null = null;
+    const furUniforms = furUniformsRef.current;
 
     clone.traverse((child) => {
       if (child.name === 'Moyu_Diorama_Root') dioramaRoot = child;
@@ -284,38 +320,25 @@ function MoyuDioramaModel({
       const matName = (child.material as THREE.Material)?.name || '';
 
       if (child.name === 'Frosted_Bowl' || matName.includes('Frosted_Glass')) {
-        child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#eefcff'),
-          transparent: true,
-          opacity: 0.21,
-          roughness: 0.10,
-          metalness: 0.04,
-          ior: 1.45,
-          reflectivity: 1.0,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.025,
-          sheen: 0.35,
-          sheenColor: new THREE.Color('#ffffff'),
-          envMapIntensity: 2.15,
-          depthWrite: false,
-          side: THREE.FrontSide,
-        });
+        child.material = createStylizedGlassMaterial();
         child.renderOrder = 4;
-      } else if (child.name === 'Water_Volume' || matName.includes('Aqua_Water')) {
-        const waterMat = new THREE.MeshPhysicalMaterial({
-          color: WATER_BASE_COLOR.clone(),
-          emissive: WATER_BASE_EMISSIVE.clone(),
-          emissiveIntensity: 0.15,
-          transparent: true,
-          opacity: 0.26,
-          roughness: 0.05,
-          metalness: 0.02,
-          clearcoat: 0.95,
-          clearcoatRoughness: 0.03,
-          envMapIntensity: 1.25,
-          depthWrite: false,
-          side: THREE.FrontSide,
+      } else if (child.name === 'Oak_Coaster' || matName.includes('Oak_Coaster')) {
+        const prevMap = (child.material as THREE.MeshStandardMaterial)?.map || null;
+        child.material = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color('#ffffff'),
+          map: prevMap,
+          bumpMap: brushBumpTex,
+          bumpScale: 0.015,
+          roughness: 0.56,
+          metalness: 0.0,
+          sheen: 0.28,
+          sheenColor: new THREE.Color('#ffe0a8'),
+          emissive: new THREE.Color('#b8641e'),
+          emissiveIntensity: 0.09,
+          envMapIntensity: 0.72,
         });
+      } else if (child.name === 'Water_Volume' || matName.includes('Aqua_Water')) {
+        const waterMat = createJewelWaterMaterial(WATER_BASE_COLOR, WATER_BASE_EMISSIVE);
         child.material = waterMat;
         refs.waterMat = waterMat;
         child.renderOrder = 2;
@@ -323,9 +346,9 @@ function MoyuDioramaModel({
         child.material = new THREE.MeshStandardMaterial({
           color: new THREE.Color('#f5feff'),
           emissive: new THREE.Color('#d4faff'),
-          emissiveIntensity: 0.55,
+          emissiveIntensity: 0.62,
           transparent: true,
-          opacity: 0.70,
+          opacity: 0.74,
           roughness: 0.06,
           depthWrite: false,
         });
@@ -334,9 +357,9 @@ function MoyuDioramaModel({
         child.material = new THREE.MeshPhysicalMaterial({
           color: new THREE.Color('#ffffff'),
           emissive: new THREE.Color('#d2f8ff'),
-          emissiveIntensity: 0.45,
+          emissiveIntensity: 0.48,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.80,
           roughness: 0.02,
           clearcoat: 1.0,
           envMapIntensity: 2.0,
@@ -347,12 +370,14 @@ function MoyuDioramaModel({
         const fishMat = new THREE.MeshPhysicalMaterial({
           color: new THREE.Color('#ffffff'),
           vertexColors: true,
-          roughness: 0.44,
+          bumpMap: brushBumpTex,
+          bumpScale: 0.008,
+          roughness: 0.42,
           metalness: 0.0,
-          sheen: 0.40,
-          sheenColor: new THREE.Color('#ffc499'),
-          emissive: new THREE.Color('#ff6036'),
-          emissiveIntensity: 0.50,
+          sheen: 0.45,
+          sheenColor: new THREE.Color('#ffd096'),
+          emissive: new THREE.Color('#ff5930'),
+          emissiveIntensity: 0.54,
           envMapIntensity: 0.85,
         });
         child.material = fishMat;
@@ -366,75 +391,120 @@ function MoyuDioramaModel({
             originalColors: new Float32Array(colorAttr.array as Float32Array),
           });
         }
-        child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#ffffff'),
-          vertexColors: true,
-          aoMap: aoTex,
-          aoMapIntensity: 0.68,
-          roughness: 0.74,
-          metalness: 0.0,
-          sheen: 0.65,
-          sheenRoughness: 0.72,
-          sheenColor: new THREE.Color('#ffecd4'),
-          envMapIntensity: 0.70,
-        });
+        child.material = createPainterlyCatBaseMaterial(aoTex, brushBumpTex, furUniforms);
+        if (child instanceof THREE.SkinnedMesh) {
+          catSkinnedMesh = child;
+        }
       } else if (matName.includes('Clay_Leaf')) {
+        const hasVCol = Boolean(child.geometry.getAttribute('color'));
         child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#86c978'),
-          emissive: new THREE.Color('#5a9e52'),
-          emissiveIntensity: 0.14,
-          roughness: 0.56,
+          color: new THREE.Color(hasVCol ? '#ffffff' : '#65d162'),
+          vertexColors: hasVCol,
+          bumpMap: brushBumpTex,
+          bumpScale: 0.014,
+          emissive: new THREE.Color('#38ba58'),
+          emissiveIntensity: 0.16,
+          roughness: 0.50,
           metalness: 0.0,
-          sheen: 0.35,
-          sheenColor: new THREE.Color('#d8f2ce'),
-          envMapIntensity: 0.72,
+          sheen: 0.42,
+          sheenColor: new THREE.Color('#e4ffb5'),
+          envMapIntensity: 0.78,
         });
       } else if (matName.includes('Pebble_Cream')) {
         child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#fff7e8'),
-          emissive: new THREE.Color('#f2dfc4'),
-          emissiveIntensity: 0.10,
-          roughness: 0.70,
+          color: new THREE.Color('#fff2d4'),
+          bumpMap: brushBumpTex,
+          bumpScale: 0.013,
+          emissive: new THREE.Color('#eccca0'),
+          emissiveIntensity: 0.14,
+          roughness: 0.66,
           sheen: 0.25,
           sheenColor: new THREE.Color('#fffaf0'),
-          envMapIntensity: 0.58,
+          envMapIntensity: 0.62,
         });
       } else if (matName.includes('Pebble_Frosted')) {
         child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#9be2ec'),
-          roughness: 0.28,
-          clearcoat: 0.5,
-          envMapIntensity: 0.95,
+          color: new THREE.Color('#7ee4ee'),
+          roughness: 0.25,
+          clearcoat: 0.55,
+          envMapIntensity: 0.98,
         });
       } else if (matName.includes('Cat_Eye')) {
         const eyeMat = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#2b1913'),
-          roughness: 0.05,
+          color: new THREE.Color('#2a1812'),
+          roughness: 0.04,
           clearcoat: 1.0,
           clearcoatRoughness: 0.02,
-          envMapIntensity: 2.0,
+          envMapIntensity: 2.1,
         });
         child.material = eyeMat;
         refs.catEyeMats.push(eyeMat);
       } else if (matName.includes('Bead_Eye')) {
         child.material = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#241410'),
-          roughness: 0.05,
+          color: new THREE.Color('#201310'),
+          roughness: 0.04,
           clearcoat: 1.0,
           clearcoatRoughness: 0.02,
-          envMapIntensity: 2.0,
+          envMapIntensity: 2.1,
         });
       } else if (matName.includes('Sleep_Lash') || matName.includes('Cat_Mouth')) {
         const lashMat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color('#593e32'),
-          roughness: 0.52,
+          color: new THREE.Color('#5c3b2d'),
+          roughness: 0.50,
         });
         child.material = lashMat;
         refs.catLashMats.push(lashMat);
+      } else if (matName.includes('Cat_PawPad')) {
+        const padMat = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color('#ff92a2'),
+          emissive: new THREE.Color('#ff7c94'),
+          emissiveIntensity: 0.12,
+          roughness: 0.24,
+          metalness: 0.0,
+          clearcoat: 0.68,
+          clearcoatRoughness: 0.16,
+          sheen: 0.28,
+          sheenColor: new THREE.Color('#ffdbe2'),
+          envMapIntensity: 0.95,
+        });
+        child.material = padMat;
+        refs.catPawPadMats.push(padMat);
       } else if (matName.includes('Catchlight')) {
         child.material = new THREE.MeshBasicMaterial({ color: '#ffffff' });
       }
     });
+
+    // Attach 10 Concentric Skinned Shell Fur Layers (Party Animals fluffy silhouette, zero geometry duplication!)
+    if (catSkinnedMesh && (catSkinnedMesh as THREE.SkinnedMesh).parent) {
+      const baseCat = catSkinnedMesh as THREE.SkinnedMesh;
+      const noseObj = clone.getObjectByName('Cat_Nose');
+      if (noseObj) {
+        const nosePos = noseObj.getWorldPosition(new THREE.Vector3());
+        baseCat.worldToLocal(nosePos);
+        furUniforms.uFaceCenter.value.copy(nosePos);
+      }
+      const pawPadsObj = clone.getObjectByName('Cat_PawPads_R_Anchor');
+      if (pawPadsObj) {
+        const padPos = pawPadsObj.getWorldPosition(new THREE.Vector3());
+        baseCat.worldToLocal(padPos);
+        // Nudge slightly toward the front-bottom palm pad surface so outer paw sides stay fluffy!
+        padPos.y -= 0.015;
+        padPos.z += 0.048;
+        furUniforms.uPawPadCenter.value.copy(padPos);
+      }
+      for (let i = 0; i < FUR_SHELL_COUNT; i++) {
+        const shellMat = createFurShellMaterial(furTex, i, FUR_SHELL_COUNT, furUniforms);
+        const shellMesh = new THREE.SkinnedMesh(baseCat.geometry, shellMat);
+        shellMesh.name = `Cat_Fur_Shell_${i}`;
+        shellMesh.position.copy(baseCat.position);
+        shellMesh.quaternion.copy(baseCat.quaternion);
+        shellMesh.scale.copy(baseCat.scale);
+        shellMesh.bind(baseCat.skeleton, baseCat.bindMatrix);
+        shellMesh.frustumCulled = false;
+        shellMesh.raycast = NO_RAYCAST;
+        baseCat.parent!.add(shellMesh);
+      }
+    }
 
     // Create 2 Harvest Companion Fish (smoothly swimming out at 20m / 45m net slacking, and quietly receding on overtime!)
     if (primaryFishRoot) {
@@ -513,7 +583,7 @@ function MoyuDioramaModel({
     }
 
     return { clonedScene: clone, rig: refs };
-  }, [scene, aoTex]);
+  }, [scene, aoTex, furTex, brushBumpTex]);
 
   // Apply selected free cat skin
   useEffect(() => {
@@ -574,8 +644,16 @@ function MoyuDioramaModel({
     const lashCol = new THREE.Color(palette.lash);
     rig.catLashMats.forEach((m) => m.color.copy(lashCol));
 
+    const padCol = new THREE.Color(palette.pawPad);
+    rig.catPawPadMats.forEach((m) => {
+      m.color.copy(padCol);
+      m.emissive.copy(padCol);
+    });
+
     paletteFishEmissiveRef.current.set(palette.fishEmissive);
     paletteFishLightRef.current.set(palette.fishLight);
+    furUniformsRef.current.uShadowTint.value.set(palette.shadowTint);
+    furUniformsRef.current.uRimTint.value.set(palette.rimTint);
 
     if (rig.fishBodyMat) {
       rig.fishBodyMat.emissive.copy(paletteFishEmissiveRef.current);
@@ -630,13 +708,16 @@ function MoyuDioramaModel({
       };
 
       if (testBone(rig.boneHead, -0.01, 0.11, 0, 0.28)) return true;
+      if (testBone(rig.boneEarL, 0, 0.06, 0, 0.12)) return true;
+      if (testBone(rig.boneEarR, 0, 0.06, 0, 0.12)) return true;
       if (testBone(rig.boneSpine, 0, 0.04, 0, 0.22)) return true;
       if (testBone(rig.boneRoot, 0, 0.10, 0, 0.21)) return true;
       if (testBone(rig.boneRoot, 0.02, -0.02, 0, 0.20)) return true;
-      if (testBone(rig.bonePawR, 0, -0.10, 0, 0.14)) return true;
-      if (testBone(rig.boneTail1, 0, 0, 0, 0.14)) return true;
-      if (testBone(rig.boneTail2, 0, 0, 0, 0.13)) return true;
-      if (testBone(rig.boneTail2, -0.02, -0.15, 0, 0.13)) return true;
+      if (testBone(rig.bonePawR, 0, -0.08, 0, 0.13)) return true;
+      if (testBone(rig.bonePawRWrist, 0, -0.04, 0, 0.11)) return true;
+      if (testBone(rig.boneTail1, 0, -0.04, 0, 0.14)) return true;
+      if (testBone(rig.boneTail2, 0, -0.06, 0, 0.15)) return true;
+      if (testBone(rig.boneTail3, 0, -0.05, 0, 0.16)) return true;
 
       return false;
     };
@@ -685,6 +766,7 @@ function MoyuDioramaModel({
     const wFish = rawFish * invSum;
     const wOt = rawOt * invSum;
     const wIdle = Math.max(0, 1 - wFish - wOt);
+    furUniformsRef.current.uOvertime.value = wOt;
 
     // Smoothly decay interactive impulses
     if (togglePerkRef.current > 0.001) togglePerkRef.current = THREE.MathUtils.damp(togglePerkRef.current, 0, 5.5, dt);
@@ -723,8 +805,9 @@ function MoyuDioramaModel({
 
     // Advance Continuous Integrated Phases (0% frequency-modulation spasm!)
     const ph = phasesRef.current;
-    const basePawRx =
-      -0.04 + Math.sin(ph.paw) * (auto.mood === 'fish_double_splash' ? THREE.MathUtils.lerp(0.14, 0.21, autoEnv) : 0.14);
+    // Calm, soothing baseline water-stirring (gentle circular dabbing; big hook-scoop & paw-lick happen via autonomous library!)
+    const stirWave = Math.sin(ph.paw);
+    const basePawRx = 0.02 + stirWave * 0.065;
     const moodPose = evaluateBehaviorOffsets(auto, autoEnv, t, basePawRx);
     const swimEnergy = Math.max(wFish, poke, moodPose.fishSpeedBoost);
     const fishZoom = Math.max(poke, moodPose.fishSpeedBoost);
@@ -732,14 +815,14 @@ function MoyuDioramaModel({
 
     ph.spine += dt * (1.55 * wIdle + 2.35 * wFish + 1.05 * wOt);
     ph.paw += dt * moodPose.pawFreq;
-    ph.tail += dt * (1.25 * wIdle + 2.65 * Math.max(wFish, moodPose.forceWake) + 0.72 * wOt);
+    ph.tail += dt * (1.35 * wIdle + 2.95 * Math.max(wFish, moodPose.forceWake) + 0.85 * wOt);
     ph.fishTail += dt * (THREE.MathUtils.lerp(2.4, 7.0, swimEnergy) * otSlow + fishZoom * 6.0);
     ph.extraTail += dt * (6.2 * otSlow + fishZoom * 5.2);
     const rippleRate = 0.85 + poke * 0.95 + moodPose.rippleRateBoost;
     ph.ripple = (ph.ripple + dt * rippleRate) % 1;
     ph.bubble = (ph.bubble + dt * (0.36 * otSlow + Math.max(poke, moodPose.bubbleBoost) * 0.52)) % 1;
 
-    // Smooth cursor tracking (drives ONLY the decoupled cat head, never swings the bowl or body!)
+    // Smooth cursor tracking (drives ONLY the decoupled cat head + radar ears!)
     pointerSmoothRef.current.x = THREE.MathUtils.damp(pointerSmoothRef.current.x, state.pointer.x, 4.0, dt);
     pointerSmoothRef.current.y = THREE.MathUtils.damp(pointerSmoothRef.current.y, state.pointer.y, 4.0, dt);
     const px = pointerSmoothRef.current.x;
@@ -758,6 +841,32 @@ function MoyuDioramaModel({
         blinkScaleY = Math.max(0.08, u);
       } else {
         blinkTimerRef.current = 3.2 + Math.random() * 2.4;
+      }
+    }
+
+    // Real-cat periodic autonomous single-ear flick (every ~2.4..6.0s!)
+    const et = earTwitchRef.current;
+    let flickL = 0;
+    let flickR = 0;
+    if (et.active) {
+      et.elapsed += dt;
+      const uFlick = et.elapsed / et.duration;
+      if (uFlick >= 1) {
+        et.active = false;
+        et.timer = 2.4 + Math.random() * 3.8;
+      } else {
+        // Snappy real-cat double micro-flick pulse!
+        const pulse = Math.sin(uFlick * Math.PI) * (0.65 + 0.35 * Math.sin(uFlick * Math.PI * 3));
+        if (et.side < 0) flickL = pulse;
+        else flickR = pulse;
+      }
+    } else {
+      et.timer -= dt;
+      if (et.timer <= 0) {
+        et.active = true;
+        et.elapsed = 0;
+        et.duration = 0.22 + Math.random() * 0.10;
+        et.side = Math.random() < 0.5 ? -1 : 1;
       }
     }
 
@@ -781,64 +890,172 @@ function MoyuDioramaModel({
     const spineRx = spineIdle * wIdle + spineFish * wFish + spineOt * wOt + moodPose.spineRx;
     applyCatSpaceRotation(rig.boneSpine, spineRx, 0, 0);
 
-    // 3. Skeletal Head (100% decoupled neck joint -> 3 unmistakably distinct head silhouettes!)
-    const sleepHeadRx = 0.14 + Math.sin(ph.spine) * 0.022 + moodPose.sleepHeadRx;
+    // 3. Skeletal Head (100% decoupled neck joint + anti-clipping safety envelope & chin clearance!)
+    const sleepHeadRx = 0.12 + Math.sin(ph.spine) * 0.020 + moodPose.sleepHeadRx;
     const sleepHeadRy = -0.04 + moodPose.sleepHeadRy;
-    const sleepHeadRz = -0.14 + moodPose.sleepHeadRz;
+    const sleepHeadRz = -0.13 + moodPose.sleepHeadRz;
 
-    const fishHeadRx = Math.sin(ph.spine) * 0.028 - py * 0.13 + moodPose.fishHeadRx;
-    const fishHeadRy = Math.cos(t * 1.25) * 0.045 + px * 0.22 + moodPose.fishHeadRy;
-    const fishHeadRz = Math.sin(t * 1.25) * 0.022 + moodPose.fishHeadRz;
+    const fishHeadRx = Math.sin(ph.spine) * 0.026 - py * 0.10 + moodPose.fishHeadRx;
+    const fishHeadRy = Math.cos(t * 1.25) * 0.035 + px * 0.16 + moodPose.fishHeadRy;
+    const fishHeadRz = Math.sin(t * 1.25) * 0.020 + moodPose.fishHeadRz;
 
-    // Exhausted Overtime Pose: visibly drooped forward & tilted the opposite way (+0.17 vs sleep -0.14)
-    const otHeadRx = 0.27 + Math.sin(ph.spine) * 0.016 + moodPose.overtimeHeadRx;
-    const otHeadRy = 0.03 + px * 0.05 + moodPose.overtimeHeadRy;
-    const otHeadRz = 0.17 + moodPose.overtimeHeadRz;
+    const otHeadRx = 0.25 + Math.sin(ph.spine) * 0.015 + moodPose.overtimeHeadRx;
+    const otHeadRy = 0.02 + px * 0.04 + moodPose.overtimeHeadRy;
+    const otHeadRz = 0.15 + moodPose.overtimeHeadRz;
 
-    const perkDir = petMode === 'slacking' ? -0.09 : petMode === 'overtime' ? 0.11 : 0.06;
+    const perkDir = petMode === 'slacking' ? -0.09 : petMode === 'overtime' ? 0.10 : 0.06;
     const perkHeadRx = Math.sin(perk * Math.PI) * perkDir;
     const petHeadRx = -pet * 0.07;
-    const petHeadRz = Math.sin(t * 7.5) * 0.10 * pet;
+    const petHeadRz = Math.sin(t * 7.5) * 0.08 * pet;
 
-    applyCatSpaceRotation(
-      rig.boneHead,
-      sleepHeadRx * wIdle + fishHeadRx * wFish + otHeadRx * wOt + perkHeadRx + petHeadRx,
+    const finalHeadRy = THREE.MathUtils.clamp(
       sleepHeadRy * wIdle + fishHeadRy * wFish + otHeadRy * wOt,
-      sleepHeadRz * wIdle + fishHeadRz * wFish + otHeadRz * wOt + petHeadRz,
+      -0.28,
+      0.24,
     );
+    const finalHeadRz = THREE.MathUtils.clamp(
+      sleepHeadRz * wIdle + fishHeadRz * wFish + otHeadRz * wOt + petHeadRz,
+      -0.25,
+      0.24,
+    );
+    // Automatic subtle chin lift when turning right or rolling deeply -> 0% cheek-into-shoulder clipping!
+    const neckClearLift = Math.max(0, finalHeadRy) * 0.18 + Math.max(0, finalHeadRz - 0.10) * 0.12;
+    const finalHeadRx =
+      sleepHeadRx * wIdle + fishHeadRx * wFish + otHeadRx * wOt + perkHeadRx + petHeadRx - neckClearLift;
 
-    // 4. Skeletal Fishing Paw (rested in sleep, dipping in slacking, limp drooping in overtime!)
-    const sleepPawRx = 0.10 + Math.sin(ph.spine) * 0.018 + moodPose.sleepPawRx;
+    applyCatSpaceRotation(rig.boneHead, finalHeadRx, finalHeadRy, finalHeadRz);
+
+    // 3B. Independent Real-Cat Ears (radar perk in slacking, gentle airplane ears on pet, droopy flat in overtime, snappy flicks!)
+    const baseEarIdleRx = -0.05;
+    const baseEarIdleRz = 0.14; // soft cozy relaxed ear angle
+    const baseEarFishRx = 0.12 + Math.sin(t * 1.9) * 0.04;
+    const baseEarFishRz = -0.06; // alert perky kitten ears!
+    const baseEarOtRx = -0.22;
+    const baseEarOtRzL = 0.52;
+    const baseEarOtRzR = 0.62; // extra compensation for tilted overtime head so BOTH ears look clearly droopy!
+
+    const petAirplane = pet * 0.36;
+    const pokeAlert = poke * 0.16;
+    const earBreath = Math.sin(ph.spine - 0.4) * 0.025;
+
+    const earLRx =
+      baseEarIdleRx * wIdle +
+      baseEarFishRx * wFish +
+      baseEarOtRx * wOt +
+      moodPose.earLRx +
+      pokeAlert -
+      pet * 0.14 -
+      flickL * 0.28 +
+      earBreath;
+    const earRRx =
+      baseEarIdleRx * wIdle +
+      baseEarFishRx * wFish +
+      baseEarOtRx * wOt +
+      moodPose.earRRx +
+      pokeAlert -
+      pet * 0.14 -
+      flickR * 0.28 +
+      earBreath;
+
+    const earLRz =
+      baseEarIdleRz * wIdle +
+      baseEarFishRz * wFish +
+      baseEarOtRzL * wOt +
+      moodPose.earLRz +
+      petAirplane +
+      flickL * 0.38 -
+      pokeAlert * 0.5;
+    const earRRz =
+      -baseEarIdleRz * wIdle -
+      baseEarFishRz * wFish -
+      baseEarOtRzR * wOt +
+      moodPose.earRRz -
+      petAirplane -
+      flickR * 0.38 +
+      pokeAlert * 0.5;
+
+    const radarYaw = px * 0.26 * wFish;
+    applyCatSpaceRotation(rig.boneEarL, earLRx, radarYaw + moodPose.earLRy - flickL * 0.20, earLRz);
+    applyCatSpaceRotation(rig.boneEarR, earRRx, radarYaw + moodPose.earRRy + flickR * 0.20, earRRz);
+
+    // 4. Articulated Right Fishing Paw (calm circular water-stirring by default; occasional hook-scoop & paw-lick via library!)
+    const sleepPawRx = 0.08 + Math.sin(ph.spine) * 0.018 + moodPose.sleepPawRx;
     const fishPawRx = moodPose.fishPawRx;
-    const fishPawRz = Math.cos(ph.paw * 0.5) * 0.04 + moodPose.fishPawRz;
-    const otPawRx = 0.20 + Math.sin(ph.spine) * 0.01 + moodPose.overtimePawRx;
+    const fishPawRy = moodPose.fishPawRy;
+    const fishPawRz = Math.cos(ph.paw) * 0.075 + moodPose.fishPawRz;
+    const otPawRx = 0.18 + Math.sin(ph.spine) * 0.01 + moodPose.overtimePawRx;
 
     applyCatSpaceRotation(
       rig.bonePawR,
-      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt,
-      0,
+      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt - pet * 0.16,
+      fishPawRy * wFish + pet * 0.18,
       fishPawRz * wFish,
     );
 
-    // 5. Two-bone Fluid S-Curve Tail Swish (sluggish heavy droop in overtime!)
-    const t1Sleep = Math.sin(ph.tail) * 0.035 + moodPose.tailSleepOffset;
-    const tailAmp = 1 + moodPose.tailAmpBoost + pet * 0.55;
-    const t1Fish = Math.sin(ph.tail) * 0.15 * tailAmp;
-    const t2Fish = Math.sin(ph.tail - 0.85) * 0.20 * tailAmp;
-    const t1Ot = 0.12 + Math.sin(ph.tail) * 0.02 + moodPose.tailOvertimeOffset;
-    const t2Ot = 0.14 + Math.sin(ph.tail - 0.6) * 0.025 + moodPose.tailOvertimeOffset * 0.85;
+    // Wrist Curl: gently relaxed while stirring water; curls into crisp pink-pad hook during hook_scoop / lick_paw / shake / pet!
+    const wristIdleRx = -0.10 + Math.sin(ph.spine) * 0.02;
+    const wristFishRx = -0.16 + stirWave * 0.06;
+    const wristOtRx = 0.08 + Math.sin(ph.spine) * 0.015;
+    const wristRx =
+      wristIdleRx * wIdle +
+      wristFishRx * wFish +
+      wristOtRx * wOt +
+      moodPose.wristHookOffset -
+      pet * 0.48;
+    const wristRz =
+      Math.cos(ph.paw) * 0.06 * wFish +
+      Math.max(0, -moodPose.wristHookOffset) * 0.20 +
+      moodPose.wristShakeRz +
+      Math.sin(t * 7.5) * 0.12 * pet;
+    applyCatSpaceRotation(rig.bonePawRWrist, wristRx, 0, wristRz);
+
+    // 4B. Subtle Articulated Left Resting Paw on Bowl Rim (breathing press & happy kneading!)
+    const pawLRx =
+      Math.sin(ph.spine) * 0.03 +
+      Math.sin(t * 7.5) * 0.09 * pet +
+      moodPose.pawLRx +
+      0.05 * wOt;
+    applyCatSpaceRotation(rig.bonePawL, pawLRx, 0, Math.sin(ph.spine * 0.5) * 0.025 * wFish);
+
+    // 5. Three-Segment Draped Hanging Fluffy Tail (0% body sticking, graceful front-visible pendulum S-wave!)
+    // Positive rz lifts/swings the hanging tail outward-right (+X) clear of the glass bowl!
+    const tailAmp = 1 + moodPose.tailAmpBoost + pet * 0.65 + poke * 0.35;
+
+    // Sleep: hanging cozy and soft with lazy creamy tip curl
+    const t1SleepRz = 0.02 + Math.sin(ph.tail) * 0.05 + moodPose.tailSleepOffset * 0.25;
+    const t2SleepRz = 0.04 + Math.sin(ph.tail - 0.65) * 0.09 + moodPose.tailSleepOffset * 0.45;
+    const t3SleepRz = 0.10 + Math.sin(ph.tail - 1.30) * 0.16 + moodPose.tailSleepOffset * 0.70;
+
+    // Slacking: lively playful 3-joint S-curve sway swinging gracefully outward & up beside the bowl!
+    const t1FishRz = 0.13 + Math.sin(ph.tail) * 0.15 * tailAmp;
+    const t2FishRz = 0.14 + Math.sin(ph.tail - 0.65) * 0.22 * tailAmp;
+    const t3FishRz = 0.18 + Math.sin(ph.tail - 1.30) * 0.30 * tailAmp;
+    const t1FishRx = Math.cos(ph.tail * 0.5) * 0.11 * tailAmp;
+    const t2FishRx = Math.cos(ph.tail * 0.5 - 0.55) * 0.15 * tailAmp;
+    const t3FishRx = Math.sin(ph.tail - 1.0) * 0.18 * tailAmp;
+
+    // Overtime: hangs heavy, limp & low beside the bowl with tiny weary sway
+    const t1OtRz = -0.02 + Math.sin(ph.tail) * 0.02 + moodPose.tailOvertimeOffset * 0.18;
+    const t2OtRz = -0.03 + Math.sin(ph.tail - 0.5) * 0.03 + moodPose.tailOvertimeOffset * 0.28;
+    const t3OtRz = -0.04 + Math.sin(ph.tail - 1.0) * 0.05 + moodPose.tailOvertimeOffset * 0.40;
 
     applyCatSpaceRotation(
       rig.boneTail1,
-      t1Sleep * wIdle + t1Fish * wFish + t1Ot * wOt,
-      0,
-      0.01 * wIdle + Math.cos(ph.tail * 0.5) * 0.07 * tailAmp * wFish - 0.02 * wOt,
+      t1FishRx * wFish + Math.sin(ph.tail) * 0.03 * wIdle,
+      Math.cos(ph.tail * 0.5) * 0.10 * tailAmp * wFish,
+      t1SleepRz * wIdle + t1FishRz * wFish + t1OtRz * wOt,
     );
     applyCatSpaceRotation(
       rig.boneTail2,
-      t1Sleep * 0.9 * wIdle + t2Fish * wFish + t2Ot * wOt,
-      0,
-      Math.cos(ph.tail * 0.5 - 0.7) * 0.09 * tailAmp * wFish,
+      t2FishRx * wFish + Math.sin(ph.tail - 0.6) * 0.05 * wIdle,
+      Math.cos(ph.tail * 0.5 - 0.5) * 0.14 * tailAmp * wFish,
+      t2SleepRz * wIdle + t2FishRz * wFish + t2OtRz * wOt,
+    );
+    applyCatSpaceRotation(
+      rig.boneTail3,
+      t3FishRx * wFish + Math.sin(ph.tail - 1.1) * 0.08 * wIdle,
+      Math.cos(ph.tail * 0.5 - 1.0) * 0.16 * tailAmp * wFish,
+      t3SleepRz * wIdle + t3FishRz * wFish + t3OtRz * wOt,
     );
 
     // 6. Primary Sculpted Coral Fish Swimming (sluggish & low in overtime, lively in slacking!)
@@ -871,17 +1088,17 @@ function MoyuDioramaModel({
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
       rig.fishBodyMat.emissive.copy(paletteFishEmissiveRef.current).lerp(OVERTIME_FISH_EMISSIVE, wOt * 0.65);
       rig.fishBodyMat.emissiveIntensity =
-        0.28 * wIdle +
-        (0.56 + pulse * 0.16) * wFish +
-        0.16 * wOt +
+        0.50 * wIdle +
+        (0.82 + pulse * 0.16) * wFish +
+        0.26 * wOt +
         Math.max(poke, moodPose.lightGlowBoost) * 0.34;
     }
 
     // Subtle aquarium water tint shift toward moody cool twilight-blue during overtime
     if (rig.waterMat) {
-      rig.waterMat.color.copy(WATER_BASE_COLOR).lerp(WATER_OVERTIME_COLOR, wOt * 0.82);
-      rig.waterMat.emissive.copy(WATER_BASE_EMISSIVE).lerp(WATER_OVERTIME_EMISSIVE, wOt * 0.85);
-      rig.waterMat.emissiveIntensity = 0.15 * (1 - wOt * 0.45);
+      rig.waterMat.color.copy(WATER_BASE_COLOR).lerp(WATER_OVERTIME_COLOR, wOt * 0.85);
+      rig.waterMat.emissive.copy(WATER_BASE_EMISSIVE).lerp(WATER_OVERTIME_EMISSIVE, wOt * 0.88);
+      rig.waterMat.emissiveIntensity = 0.28 * (1 - wOt * 0.58);
     }
 
     // 7. Harvest Tank Companion Fish (#2 at 20m, #3 at 45m net slacking; silently shrink on overtime deduction!)
@@ -1114,7 +1331,7 @@ const GL_CONFIG = {
   antialias: true,
   powerPreference: 'low-power' as const,
   toneMapping: THREE.NeutralToneMapping,
-  toneMappingExposure: 1.08,
+  toneMappingExposure: 1.12,
 };
 const CAMERA_CONFIG = { position: [-0.36, 1.28, 4.14] as [number, number, number], fov: 25, near: 0.1, far: 30 };
 const CANVAS_STYLE: React.CSSProperties = { width: '100%', height: '100%', background: 'transparent' };
