@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="build/icon.png" width="88" height="88" alt="Moyu Timer" />
+  <img src="src-tauri/icons/icon.png" width="88" height="88" alt="Moyu Timer" />
 </p>
 
 <h1 align="center">Moyu Timer · 摸鱼小猫</h1>
