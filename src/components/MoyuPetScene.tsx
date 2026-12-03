@@ -264,8 +264,20 @@ function MoyuDioramaModel({
   const togglePerkRef = useRef(0); // gentle single perk on mode toggle (head only, never distorts glass bowl!)
   const pokeBoostRef = useRef(0); // 1 -> 0 bursts fish speed, ripples & bubbles
   const petHappyRef = useRef(0); // 1 -> 0 happy head-pet burst
-  const petTouchRef = useRef(0); // soft live touch response while stroking head/back
-  const strokeRef = useRef({ lastX: 0, lastY: 0, hasLast: false, accum: 0, cooldown: 0 });
+  const petTouchRef = useRef(0); // soft live touch response after 1st intentional stroke reversal
+  const strokeRef = useRef({
+    lastX: 0,
+    lastY: 0,
+    hasLast: false,
+    currentLeg: 0,
+    prevDirX: 0,
+    prevDirY: 0,
+    hasPrevDir: false,
+    reversals: 0,
+    accum: 0,
+    idleTime: 0,
+    cooldown: 0,
+  });
 
   // Integrated oscillator phases (NEVER sin(t * varyingFreq) -> 0% phase-jump jitter!)
   const phasesRef = useRef({
@@ -921,7 +933,13 @@ function MoyuDioramaModel({
     if (petHappyRef.current > 0.001) petHappyRef.current = THREE.MathUtils.damp(petHappyRef.current, 0, 1.6, dt);
     if (petTouchRef.current > 0.001) petTouchRef.current = THREE.MathUtils.damp(petTouchRef.current, 0, 4.5, dt);
     if (strokeRef.current.cooldown > 0) strokeRef.current.cooldown = Math.max(0, strokeRef.current.cooldown - dt);
-    strokeRef.current.accum = Math.max(0, strokeRef.current.accum - dt * 0.28);
+    strokeRef.current.idleTime += dt;
+    if (strokeRef.current.idleTime > 0.75) {
+      strokeRef.current.reversals = 0;
+      strokeRef.current.accum = 0;
+      strokeRef.current.currentLeg = 0;
+      strokeRef.current.hasPrevDir = false;
+    }
 
     const perk = togglePerkRef.current;
     const poke = pokeBoostRef.current;
@@ -1100,23 +1118,27 @@ function MoyuDioramaModel({
 
     const perkDir = petMode === 'slacking' ? -0.09 : petMode === 'overtime' ? 0.10 : 0.06;
     const perkHeadRx = Math.sin(perk * Math.PI) * perkDir;
-    const petHeadRx = -pet * 0.06 - touch * 0.06;
-    const petHeadRz = Math.sin(t * 6.5) * 0.06 * pet + Math.sin(t * 5.0) * 0.05 * touch;
+    // Let event_pet_bliss own the full petting head pose (no double-stacking with pet!)
+    const petHeadRx = -touch * 0.035;
+    const petHeadRz = 0;
 
     const finalHeadRy = THREE.MathUtils.clamp(
       sleepHeadRy * wIdle + fishHeadRy * wFish + otHeadRy * wOt,
-      -0.28,
-      0.24,
+      -0.24,
+      0.20,
     );
     const finalHeadRz = THREE.MathUtils.clamp(
       sleepHeadRz * wIdle + fishHeadRz * wFish + otHeadRz * wOt + petHeadRz,
-      -0.25,
-      0.24,
+      -0.20,
+      0.20,
     );
     // Automatic subtle chin lift when turning right or rolling deeply -> 0% cheek-into-shoulder clipping!
-    const neckClearLift = Math.max(0, finalHeadRy) * 0.18 + Math.max(0, finalHeadRz - 0.10) * 0.12;
-    const finalHeadRx =
-      sleepHeadRx * wIdle + fishHeadRx * wFish + otHeadRx * wOt + perkHeadRx + petHeadRx - neckClearLift;
+    const neckClearLift = Math.max(0, finalHeadRy) * 0.18 + Math.max(0, finalHeadRz - 0.08) * 0.12;
+    const finalHeadRx = THREE.MathUtils.clamp(
+      sleepHeadRx * wIdle + fishHeadRx * wFish + otHeadRx * wOt + perkHeadRx + petHeadRx - neckClearLift,
+      -0.16,
+      0.42,
+    );
 
     applyCatSpaceRotation(rig.boneHead, finalHeadRx, finalHeadRy, finalHeadRz);
 
@@ -1129,7 +1151,7 @@ function MoyuDioramaModel({
     const baseEarOtRzL = 0.52;
     const baseEarOtRzR = 0.62; // extra compensation for tilted overtime head so BOTH ears look clearly droopy!
 
-    const petAirplane = pet * 0.24 + touch * 0.20;
+    const petAirplane = touch * 0.16;
     const pokeAlert = poke * 0.16;
     const earBreath = Math.sin(ph.spine - 0.4) * 0.025;
 
@@ -1139,7 +1161,7 @@ function MoyuDioramaModel({
       baseEarOtRx * wOt +
       moodPose.earLRx +
       pokeAlert -
-      pet * 0.14 -
+      touch * 0.06 -
       flickL * 0.28 +
       earBreath;
     const earRRx =
@@ -1148,7 +1170,7 @@ function MoyuDioramaModel({
       baseEarOtRx * wOt +
       moodPose.earRRx +
       pokeAlert -
-      pet * 0.14 -
+      touch * 0.06 -
       flickR * 0.28 +
       earBreath;
 
@@ -1183,8 +1205,8 @@ function MoyuDioramaModel({
     const pawRyWeight = auto.mood === 'event_pet_bliss' ? Math.max(wFish, autoEnv) : wFish;
     applyCatSpaceRotation(
       rig.bonePawR,
-      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt - pet * 0.10,
-      fishPawRy * pawRyWeight + pet * 0.14,
+      sleepPawRx * wIdle + fishPawRx * wFish + otPawRx * wOt,
+      fishPawRy * pawRyWeight,
       fishPawRz * wFish,
     );
 
@@ -1196,19 +1218,16 @@ function MoyuDioramaModel({
       wristIdleRx * wIdle +
       wristFishRx * wFish +
       wristOtRx * wOt +
-      moodPose.wristHookOffset -
-      pet * 0.48;
+      moodPose.wristHookOffset;
     const wristRz =
       Math.cos(ph.paw) * 0.06 * wFish +
       Math.max(0, -moodPose.wristHookOffset) * 0.20 +
-      moodPose.wristShakeRz +
-      Math.sin(t * 7.5) * 0.12 * pet;
+      moodPose.wristShakeRz;
     applyCatSpaceRotation(rig.bonePawRWrist, wristRx, 0, wristRz);
 
     // 4B. Subtle Articulated Left Resting Paw on Bowl Rim (breathing press & happy kneading!)
     const pawLRx =
       Math.sin(ph.spine) * 0.03 +
-      Math.sin(t * 7.5) * 0.09 * pet +
       moodPose.pawLRx +
       0.05 * wOt;
     applyCatSpaceRotation(rig.bonePawL, pawLRx, 0, Math.sin(ph.spine * 0.5) * 0.025 * wFish);
@@ -1386,31 +1405,76 @@ function MoyuDioramaModel({
 
   const handleModelPointerMove = (e: { object: THREE.Object3D; point: THREE.Vector3 }) => {
     const hitName = e.object?.name || '';
-    // Gentle 2D stroke across head, ears, cheeks, or fluffy back triggers dedicated "摸摸头" bliss choreography!
-    if (isCatPartName(hitName) && e.point.y > 0.14) {
+    // Requires genuine deliberate back-and-forth petting (>= 3 reversals, wide strokes >= 0.085 each, total >= 0.40);
+    // one-way mouse passes AND short micro left-right jiggles will NEVER accidentally trigger petting!
+    if (isCatPartName(hitName) && e.point.y > 0.18) {
       const sr = strokeRef.current;
       if (!sr.hasLast) {
         sr.lastX = e.point.x;
         sr.lastY = e.point.y;
         sr.hasLast = true;
+        sr.idleTime = 0;
         return;
       }
-      const dist = Math.hypot(e.point.x - sr.lastX, e.point.y - sr.lastY);
+      const dx = e.point.x - sr.lastX;
+      const dy = e.point.y - sr.lastY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 0.008) return;
       sr.lastX = e.point.x;
       sr.lastY = e.point.y;
-      if (dist > 0.004 && dist < 0.26) {
-        // Immediate soft tactile feedback (ears & head lean gently into cursor while petting!)
-        petTouchRef.current = Math.min(1, petTouchRef.current + dist * 3.8);
-        if (sr.cooldown <= 0) {
-          sr.accum += dist;
-          if (sr.accum > 0.22) {
-            sr.accum = 0;
-            sr.cooldown = 2.6;
-            petHappyRef.current = 1.0;
-            triggerSpecialEvent(autoRef.current, 'event_pet_bliss', 2.9);
-            onPetHead();
+      if (dist >= 0.28) return;
+
+      sr.idleTime = 0;
+      const sx = dx / dist;
+      const sy = dy / dist;
+
+      if (!sr.hasPrevDir) {
+        sr.prevDirX = sx;
+        sr.prevDirY = sy;
+        sr.hasPrevDir = true;
+        sr.currentLeg = dist;
+        return;
+      }
+
+      const dot = sx * sr.prevDirX + sy * sr.prevDirY;
+      if (dot < -0.30) {
+        if (sr.currentLeg >= 0.085) {
+          // Genuine wide direction reversal (deliberate back-and-forth pet!)
+          sr.reversals += 1;
+          sr.accum += sr.currentLeg;
+          sr.currentLeg = dist;
+          sr.prevDirX = sx;
+          sr.prevDirY = sy;
+
+          if (sr.reversals === 2 && sr.cooldown <= 0) {
+            // Soft subtle ear-lean only after 2 full wide strokes confirm real petting
+            petTouchRef.current = Math.min(0.55, petTouchRef.current + 0.38);
           }
+        } else {
+          // Short nervous micro-jiggle: reset current leg without counting as a pet stroke!
+          sr.currentLeg = dist;
+          sr.prevDirX = sx;
+          sr.prevDirY = sy;
         }
+      } else if (dot > 0.15) {
+        // Continuing current stroke direction (one-way hover keeps reversals === 0!)
+        sr.currentLeg += dist;
+        const bx = sr.prevDirX * 0.65 + sx * 0.35;
+        const by = sr.prevDirY * 0.65 + sy * 0.35;
+        const bl = Math.hypot(bx, by) || 1;
+        sr.prevDirX = bx / bl;
+        sr.prevDirY = by / bl;
+      }
+
+      if (sr.reversals >= 3 && sr.accum + sr.currentLeg >= 0.40 && sr.cooldown <= 0) {
+        sr.reversals = 0;
+        sr.accum = 0;
+        sr.currentLeg = 0;
+        sr.hasPrevDir = false;
+        sr.cooldown = 3.0;
+        petHappyRef.current = 1.0;
+        triggerSpecialEvent(autoRef.current, 'event_pet_bliss', 2.9);
+        onPetHead();
       }
     } else {
       strokeRef.current.hasLast = false;

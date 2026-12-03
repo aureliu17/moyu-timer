@@ -670,52 +670,52 @@ export function evaluateBehaviorOffsets(
     }
 
     case 'event_pet_bliss': {
-      // Dedicated "摸摸头" signature choreography:
-      // arches back into palm, tilts chin warmly, nuzzles cheeks L/R, cozy airplane ears,
+      // Dedicated "摸摸头" signature choreography (strictly anti-clipping safe envelope!):
+      // centers head cleanly, cozy gentle cheek-nuzzle sway, soft airplane ears,
       // happy alternating two-paw kneading ("踩奶") flashing pink pads, ^ ^ squint & joyful tail swish!
       const hold = Math.pow(Math.max(0, autoEnv), 0.72);
-      const nuzzle = Math.sin(auto.elapsed * 4.4);
-      const nuzzleCos = Math.cos(auto.elapsed * 4.4);
-      const knead = Math.sin(auto.elapsed * 7.6);
+      const nuzzle = Math.sin(auto.elapsed * 4.2);
+      const nuzzleCos = Math.cos(auto.elapsed * 4.2);
+      const knead = Math.sin(auto.elapsed * 7.2);
 
-      // Arch spine slightly up into user's hand
-      spineRx -= 0.085 * hold;
+      // Subtle cozy back lift (stays well clear of neck/head!)
+      spineRx -= 0.032 * hold;
 
-      // Lift chin warmly & rub cheeks affectionately left-right across ALL 3 modes!
-      sleepHeadRx -= 0.22 * hold;
-      sleepHeadRy += nuzzleCos * 0.13 * hold;
-      sleepHeadRz += nuzzle * 0.18 * hold;
+      // Center base head tilt first, then apply symmetric clip-free left-right nuzzle sway!
+      sleepHeadRx -= 0.10 * hold;
+      sleepHeadRy += (0.04 + nuzzleCos * 0.08) * hold;
+      sleepHeadRz += (0.12 + nuzzle * 0.11) * hold;
 
-      fishHeadRx -= 0.15 * hold;
-      fishHeadRy += nuzzleCos * 0.14 * hold;
-      fishHeadRz += nuzzle * 0.17 * hold;
+      fishHeadRx -= 0.05 * hold;
+      fishHeadRy += nuzzleCos * 0.08 * hold;
+      fishHeadRz += nuzzle * 0.11 * hold;
 
-      overtimeHeadRx -= 0.34 * hold;
-      overtimeHeadRy += nuzzleCos * 0.12 * hold;
-      overtimeHeadRz += (-0.12 + nuzzle * 0.16) * hold;
+      overtimeHeadRx -= 0.20 * hold;
+      overtimeHeadRy += (-0.02 + nuzzleCos * 0.08) * hold;
+      overtimeHeadRz += (-0.14 + nuzzle * 0.11) * hold;
 
-      // Blissful flat-soft airplane ears
-      earLRz += 0.42 * hold;
-      earRRz -= 0.42 * hold;
-      earLRx -= 0.16 * hold;
-      earRRx -= 0.16 * hold;
+      // Single-source cozy airplane ears (never hits back/shoulder!)
+      earLRz += 0.28 * hold;
+      earRRz -= 0.28 * hold;
+      earLRx -= 0.10 * hold;
+      earRRx -= 0.10 * hold;
 
-      // Alternating joyful front-paw kneading ("踩奶") with curved pink toe beans!
-      pawLRx += knead * 0.16 * hold;
-      const rightKnead = -0.34 - knead * 0.15;
+      // Alternating joyful front-paw kneading ("踩奶") showing pink pads cleanly below chin
+      pawLRx += knead * 0.11 * hold;
+      const rightKnead = -0.22 - knead * 0.09;
       sleepPawRx = THREE.MathUtils.lerp(sleepPawRx, rightKnead, hold);
       fishPawRx = THREE.MathUtils.lerp(fishPawRx, rightKnead, hold);
       overtimePawRx = THREE.MathUtils.lerp(overtimePawRx, rightKnead, hold);
-      fishPawRy += 0.24 * hold;
-      wristHookOffset -= (0.64 + Math.max(0, -knead) * 0.26) * hold;
-      wristShakeRz += nuzzle * 0.12 * hold;
+      fishPawRy += 0.16 * hold;
+      wristHookOffset -= (0.48 + Math.max(0, -knead) * 0.18) * hold;
+      wristShakeRz += nuzzle * 0.08 * hold;
 
       // Joyful high tail swish + happy ^ ^ eyes!
-      tailSleepOffset += Math.sin(auto.elapsed * 5.6) * 0.46 * hold;
-      tailOvertimeOffset += Math.sin(auto.elapsed * 5.6) * 0.42 * hold;
-      tailAmpBoost += 1.2 * hold;
+      tailSleepOffset += Math.sin(auto.elapsed * 5.4) * 0.42 * hold;
+      tailOvertimeOffset += Math.sin(auto.elapsed * 5.4) * 0.38 * hold;
+      tailAmpBoost += 1.15 * hold;
       happySquint = hold;
-      lightGlowBoost = 0.28 * hold;
+      lightGlowBoost = 0.26 * hold;
       break;
     }
 
