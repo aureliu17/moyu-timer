@@ -244,6 +244,13 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
   const coffeeCount = Math.max(0, Math.floor(monthEarned / coffeePrice));
   const lostCoffeeCount = Math.floor(Math.abs(monthEarned) / coffeePrice);
   const displayCatName = getCatName(state.settings);
+  const todayHeadline = isOvertimeActive
+    ? '正在倒贴'
+    : isTodayNegative
+      ? '今天倒贴了'
+      : state.activeSession
+        ? '正在偷摸'
+        : '今天偷摸了';
   const currentScale = state.settings.petScale ?? 1.0;
   const lightingMode = state.settings.lightingMode ?? 'auto';
 
@@ -528,8 +535,16 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
           <div className={`${wellClass} rounded-[18px] px-3.5 py-2 flex items-center justify-between gap-2`}>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className={`text-[11px] whitespace-nowrap ${isTodayNegative ? overtimeMoney : subText}`}>
-                  {isTodayNegative ? '今日倒扣' : '今日小鱼干'}
+                <span
+                  className={`text-[11px] whitespace-nowrap ${
+                    isTodayNegative
+                      ? overtimeMoney
+                      : state.activeSession
+                        ? accentMoney
+                        : subText
+                  }`}
+                >
+                  {todayHeadline}
                 </span>
                 <span
                   className={`text-[10px] px-1.5 py-0.5 rounded-full tabular whitespace-nowrap ${
@@ -555,7 +570,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
 
             <div className={`pl-3 border-l border-dashed ${divider} text-right shrink-0`}>
               <div className={`text-[11px] whitespace-nowrap ${isMonthNegative ? overtimeMoney : subText}`}>
-                {viewMonth + 1}月{isMonthNegative ? '倒扣' : '攒下'}
+                {viewMonth + 1}月{isMonthNegative ? '共倒贴' : '共偷摸'}
               </div>
               <div
                 className={`text-sm font-semibold tabular mt-0.5 whitespace-nowrap ${
@@ -567,9 +582,13 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
               <div className={`text-[10.5px] whitespace-nowrap ${subText}`}>
                 {isMonthNegative
                   ? lostCoffeeCount > 0
-                    ? `${activeDays}天 · 亏掉 ${lostCoffeeCount}杯咖啡`
-                    : `${activeDays}天 · 净加班`
-                  : `${activeDays}天 · ≈ ${coffeeCount}杯咖啡`}
+                    ? `${activeDays}天 · 亏掉${lostCoffeeCount}杯咖啡`
+                    : `${activeDays}天 · 含泪倒贴`
+                  : coffeeCount > 0
+                    ? `${activeDays}天 · 白喝${coffeeCount}杯咖啡`
+                    : activeDays > 0
+                      ? `${activeDays}天 · 刚开张偷摸`
+                      : '还没开张偷摸'}
               </div>
             </div>
           </div>
@@ -597,7 +616,9 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className={`text-[11px] tabular ${subText}`}>时薪 ¥{hourlyRate.toFixed(0)}</span>
+              <span className={`text-[11px] tabular whitespace-nowrap ${subText}`}>
+                身价 ¥{hourlyRate.toFixed(0)}/h
+              </span>
               {selectedKey !== todayKey && (
                 <button
                   type="button"
@@ -696,7 +717,11 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             >
               {selectedDayInfo.durationSec > 0
                 ? `${formatDuration(selectedDayInfo.durationSec)} · ${formatSignedMoney(selectedDayInfo.earned)}`
-                : '今天很安静'}
+                : selectedKey > todayKey
+                  ? '这天还没来'
+                  : isSelectedToday
+                    ? '今天还没开摸'
+                    : '这天好老实'}
             </span>
           </div>
 
@@ -785,7 +810,13 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
             {selectedSessions.length === 0 && !(isSelectedToday && state.activeSession) && (
               <div className={`flex flex-col items-center justify-center gap-2 py-6 ${subText}`}>
                 <span className="text-[11.5px]">
-                  {isSelectedToday ? '今天还没摸鱼' : '当日无记录'}
+                  {selectedKey > todayKey
+                    ? '日子还没到呢'
+                    : isSelectedToday
+                      ? isNowOvertimeHour
+                        ? '下班时间到，开启要倒贴哦'
+                        : '今天还没偷摸过，先歇会儿？'
+                      : '这天居然一秒都没偷摸'}
                 </span>
                 {isSelectedToday && (
                   <button
@@ -794,7 +825,7 @@ export const CalendarLedgerCard: React.FC<CalendarLedgerCardProps> = ({
                     className={`px-3.5 py-1.5 rounded-full text-xs flex items-center gap-1.5 transition cursor-pointer ${activeChip}`}
                   >
                     <Play className="w-3 h-3" />
-                    <span>{isNowOvertimeHour ? '开始加班' : '开始摸鱼'}</span>
+                    <span>{isNowOvertimeHour ? '含泪加班' : '开始偷摸'}</span>
                   </button>
                 )}
               </div>

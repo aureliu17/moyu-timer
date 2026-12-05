@@ -454,7 +454,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             ) : (
               <Play className="w-2.5 h-2.5 text-[#55aba5]" />
             )}
-            <span>{isOvertime ? '加班' : isActive ? '摸鱼' : '打盹'}</span>
+            <span>{isOvertime ? '加班' : isActive ? '偷摸' : '打盹'}</span>
           </button>
 
           {!isOvertime && (

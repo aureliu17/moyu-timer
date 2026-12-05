@@ -294,7 +294,7 @@ export function renderMonthShareCardDataUrl({
 
   ctx.font = `400 10.5px ${FONT_STACK}`;
   ctx.fillStyle = textSub;
-  ctx.fillText('月度摸鱼手账', padX + 33, cy + 41);
+  ctx.fillText('本月偷摸账单', padX + 33, cy + 41);
 
   // Right month badge
   const monthLabel = `${year} 年 ${monthZeroBased + 1} 月`;
@@ -323,14 +323,14 @@ export function renderMonthShareCardDataUrl({
   const isMonthNeg = monthEarned < -0.004;
   ctx.font = `500 10.5px ${FONT_STACK}`;
   ctx.fillStyle = textSub;
-  ctx.fillText(isMonthNeg ? '本月净倒扣' : '本月净攒下', padX + 14, ticketY + 21);
+  ctx.fillText(isMonthNeg ? '本月共倒贴' : '本月共偷摸', padX + 14, ticketY + 21);
 
   ctx.font = `700 24px ${FONT_STACK}`;
   ctx.fillStyle = isMonthNeg ? accentNeg : textMain;
   ctx.fillText(formatSignedMoney(monthEarned), padX + 14, ticketY + 48);
 
   // Dashed divider inside ticket
-  const divX = padX + ticketW * 0.56;
+  const divX = padX + ticketW * 0.54;
   ctx.save();
   ctx.setLineDash([3, 3]);
   ctx.strokeStyle = dashColor;
@@ -348,18 +348,22 @@ export function renderMonthShareCardDataUrl({
   const coffeeText = isMonthNeg
     ? lostCoffeeCount > 0
       ? `亏掉 ${lostCoffeeCount} 杯咖啡`
-      : '本月净加班'
-    : `≈ ${coffeeCount} 杯咖啡`;
+      : '含泪倒贴中'
+    : coffeeCount > 0
+      ? `白喝 ${coffeeCount} 杯咖啡`
+      : activeDays > 0
+        ? '攒咖啡中 · 加油摸'
+        : '静待开摸';
   ctx.fillText(coffeeText, statRightX, ticketY + 23);
 
   ctx.font = `400 10.5px ${FONT_STACK}`;
   ctx.fillStyle = textSub;
-  ctx.fillText(`活跃 ${activeDays} 天`, statRightX, ticketY + 41);
+  ctx.fillText(isMonthNeg ? `苦熬 ${activeDays} 天` : `偷摸 ${activeDays} 天`, statRightX, ticketY + 41);
 
   const netDurStr =
     netMonthSec < -1
-      ? `净加班 ${formatDuration(Math.abs(netMonthSec))}`
-      : `净摸鱼 ${formatDuration(Math.max(0, netMonthSec))}`;
+      ? `净倒贴 ${formatDuration(Math.abs(netMonthSec))}`
+      : `共偷摸 ${formatDuration(Math.max(0, netMonthSec))}`;
   ctx.fillText(netDurStr, statRightX, ticketY + 56);
   ctx.textAlign = 'left';
 
@@ -456,12 +460,12 @@ export function renderMonthShareCardDataUrl({
   ctx.restore();
 
   const footY = curY + 21;
-  ctx.font = `500 10.5px ${FONT_STACK}`;
+  ctx.font = `500 9.8px ${FONT_STACK}`;
   ctx.fillStyle = textSub;
-  ctx.fillText('Moyu Timer · 摸鱼小猫', padX, footY);
+  ctx.fillText(catName === '摸鱼猫' ? 'Moyu Timer · 摸鱼小猫' : `Moyu Timer · ${catName}`, padX, footY);
 
   ctx.textAlign = 'right';
-  ctx.fillText(`今日小鱼 ×${harvestFish} · 上班摸鱼，下班倒扣`, padX + ticketW, footY);
+  ctx.fillText(`小鱼 ×${harvestFish} · 上班偷摸，下班倒贴`, padX + ticketW, footY);
   ctx.textAlign = 'left';
 
   return canvas.toDataURL('image/png');

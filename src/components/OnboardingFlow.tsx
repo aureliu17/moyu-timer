@@ -117,7 +117,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center gap-1.5 px-0.5">
               <Sparkles className="w-4 h-4 text-[#e37d3b] shrink-0" />
-              <h2 className="text-[15px] font-bold tracking-tight">欢迎使用摸鱼小猫</h2>
+              <h2 className="text-[15px] font-bold tracking-tight">欢迎领养摸鱼小猫</h2>
             </div>
 
             {/* Live 3D Coat Picker + Name */}
@@ -359,8 +359,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </button>
                 {showRule && (
                   <div className={`mt-1.5 space-y-1 text-[10.5px] ${subText}`}>
-                    <div>• 上班内计时计为摸鱼收益</div>
-                    <div>• 午休与下班后计时计为加班倒扣</div>
+                    <div>• 上班内计时计为带薪偷摸</div>
+                    <div>• 午休与下班后计时计为加班倒贴</div>
                   </div>
                 )}
               </div>
@@ -473,8 +473,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               />
               <span>
                 {hasTriedClickingCat
-                  ? `已开始计时，再点「${catName}」可暂停`
-                  : `现在可以直接点旁边的「${catName}」试试`}
+                  ? `「${catName}」已开摸，再点一下暂停`
+                  : `现在点点旁边的「${catName}」开始偷摸`}
               </span>
             </div>
           </div>

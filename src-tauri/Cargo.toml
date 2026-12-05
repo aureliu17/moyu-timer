@@ -1,6 +1,6 @@
 [package]
 name = "moyu-timer"
-version = "2.1.1"
+version = "2.1.2"
 description = "极简 3D 治愈桌宠摸鱼计时器"
 authors = ["aureliu17"]
 license = "MIT"
