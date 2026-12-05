@@ -6,8 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const BASE_PET_W: f64 = 224.0;
 pub const BASE_PET_H: f64 = 236.0;
-pub const CARD_W: f64 = 352.0;
-pub const CARD_H: f64 = 544.0;
+pub const CARD_W: f64 = 376.0;
+pub const CARD_H: f64 = 568.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

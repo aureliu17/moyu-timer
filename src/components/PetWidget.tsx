@@ -419,7 +419,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
 
   return (
     <div
-      className="relative flex flex-col items-center justify-between pt-1 pb-2.5 select-none"
+      className="relative flex flex-col items-center justify-between pt-1 pb-3 select-none"
       style={{ width: `${boxW}px`, height: `${boxH}px` }}
       onPointerDown={handlePointerDown}
       onWheel={handleWheel}
@@ -430,7 +430,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
     >
       {/* Top hover micro-controls (quietly hidden until hovering cat/bowl; empty gaps remain click-through!) */}
       <div
-        className={`absolute top-1 inset-x-1.5 z-20 flex items-center justify-between gap-1 transition-all duration-200 pointer-events-none ${
+        className={`absolute top-2 inset-x-2.5 z-20 flex items-center justify-between gap-1 transition-all duration-200 pointer-events-none ${
           hovered || isResizing ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
         }`}
       >
@@ -529,7 +529,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
             key={reaction.id}
             className={`pointer-events-none absolute z-20 animate-bounce ${
               reaction.position === 'head'
-                ? 'top-5 right-9 text-rose-400 text-base font-bold drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]'
+                ? 'top-9 right-9 text-rose-400 text-base font-bold drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]'
                 : 'bottom-10 left-9 text-[#55aba5] text-xs font-semibold px-2 py-0.5 rounded-full ' + glassClass
             }`}
           >
@@ -599,7 +599,7 @@ export const PetWidget: React.FC<PetWidgetProps> = ({
 
       {/* Subtle Drag-Resize Corner Grip (appears ONLY on hover; 100% hidden & click-through otherwise!) */}
       <div
-        className={`absolute bottom-2 right-2 z-20 flex items-center gap-1 transition-opacity duration-200 pointer-events-none ${
+        className={`absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1 transition-opacity duration-200 pointer-events-none ${
           hovered || isResizing ? 'opacity-95' : 'opacity-0'
         }`}
       >

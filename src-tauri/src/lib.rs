@@ -252,7 +252,7 @@ fn position_card_next_to_pet(app: &AppHandle) {
     let max_cx = (wa_x + wa_w - card_pw - margin).max(wa_x + margin);
     cx = cx.clamp(wa_x + margin, max_cx);
 
-    let mut cy = pos.y + size.height as i32 - card_ph + (4.0 * sf).round() as i32;
+    let mut cy = pos.y + size.height as i32 - card_ph + (14.0 * sf).round() as i32;
     let max_cy = (wa_y + wa_h - card_ph - margin).max(wa_y + margin);
     cy = cy.clamp(wa_y + margin, max_cy);
 

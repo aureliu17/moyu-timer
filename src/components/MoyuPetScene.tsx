@@ -130,9 +130,9 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.5);
-  grad.addColorStop(0, 'rgba(72, 48, 32, 0.28)');
-  grad.addColorStop(0.55, 'rgba(72, 48, 32, 0.10)');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.45);
+  grad.addColorStop(0, 'rgba(72, 48, 32, 0.24)');
+  grad.addColorStop(0.55, 'rgba(72, 48, 32, 0.08)');
   grad.addColorStop(1, 'rgba(72, 48, 32, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -1626,7 +1626,7 @@ const ORIGIN_TARGET: [number, number, number] = [0, 0, 0];
 const MODEL_BASE_POS: [number, number, number] = [0, -0.68, 0];
 const SHADOW_ROT: [number, number, number] = [-Math.PI / 2, 0, 0];
 const SHADOW_POS: [number, number, number] = [0, -0.015, 0];
-const SHADOW_ARGS: [number, number] = [1.68, 1.68];
+const SHADOW_ARGS: [number, number] = [1.44, 1.44];
 const FISH_LIGHT_POS: [number, number, number] = [0.02, 0.40, 0.06];
 const NO_RAYCAST = () => null;
 

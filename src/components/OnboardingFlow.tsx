@@ -446,7 +446,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               {[
                 ['单击小猫', '开始 / 暂停计时'],
                 ['单击鱼缸', '逗小鱼'],
-                ['划过猫头', '摸摸头'],
+                ['头顶来回揉', '摸头踩奶'],
                 ['按住拖动', '移动桌面位置'],
               ].map(([title, desc]) => (
                 <div key={title} className={`${wellClass} rounded-[14px] px-3 py-2.5`}>

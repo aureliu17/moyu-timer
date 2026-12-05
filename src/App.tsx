@@ -183,10 +183,10 @@ export function App() {
     );
   }
 
-  // Mode 2: Native Electron Auto-Hide Popover Hand-Journal Window (0 KB of Three.js!)
+  // Mode 2: Native Auto-Hide Popover Hand-Journal Window (16px transparent shadow cushion prevents rectangular shadow clipping!)
   if (mode === 'card') {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-transparent p-1">
+      <div className="w-full h-full flex items-center justify-center bg-transparent p-4">
         <Suspense fallback={null}>
           <CalendarLedgerCard
             state={state}
