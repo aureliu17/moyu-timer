@@ -1142,14 +1142,16 @@ function MoyuDioramaModel({
 
     applyCatSpaceRotation(rig.boneHead, finalHeadRx, finalHeadRy, finalHeadRz);
 
-    // 3B. Independent Real-Cat Ears (radar perk in slacking, gentle airplane ears on pet, droopy flat in overtime, snappy flicks!)
-    const baseEarIdleRx = -0.05;
+    // 3B. Independent Real-Cat Ears (radar perk in slacking, gentle airplane ears on pet, forward-down wilted fold in overtime, snappy flicks!)
+    const baseEarIdleRx = 0.08;
     const baseEarIdleRz = 0.14; // soft cozy relaxed ear angle
-    const baseEarFishRx = 0.12 + Math.sin(t * 1.9) * 0.04;
+    const baseEarFishRx = 0.10 + Math.sin(t * 1.9) * 0.04;
     const baseEarFishRz = -0.06; // alert perky kitten ears!
-    const baseEarOtRx = -0.22;
-    const baseEarOtRzL = 0.52;
-    const baseEarOtRzR = 0.62; // extra compensation for tilted overtime head so BOTH ears look clearly droopy!
+    // Overtime wilted droop: fold genuinely FORWARD (+Rx) & DOWNWARD over both temples (like real sad/folded kitten ears!)
+    const baseEarOtRx = 1.42;
+    const baseEarOtRzL = 0.58;
+    const baseEarOtRzR = 0.66; // subtle compensation for tilted overtime head so BOTH ears droop symmetrically forward-down
+    const baseEarOtRyInward = 0.14; // turns folded tips gently forward-inward over temples instead of flaring open sideways
 
     const petAirplane = touch * 0.16;
     const pokeAlert = poke * 0.16;
@@ -1192,8 +1194,18 @@ function MoyuDioramaModel({
       pokeAlert * 0.5;
 
     const radarYaw = px * 0.26 * wFish;
-    applyCatSpaceRotation(rig.boneEarL, earLRx, radarYaw + moodPose.earLRy - flickL * 0.20, earLRz);
-    applyCatSpaceRotation(rig.boneEarR, earRRx, radarYaw + moodPose.earRRy + flickR * 0.20, earRRz);
+    applyCatSpaceRotation(
+      rig.boneEarL,
+      earLRx,
+      radarYaw + baseEarOtRyInward * wOt + moodPose.earLRy - flickL * 0.20,
+      earLRz,
+    );
+    applyCatSpaceRotation(
+      rig.boneEarR,
+      earRRx,
+      radarYaw - baseEarOtRyInward * wOt + moodPose.earRRy + flickR * 0.20,
+      earRRz,
+    );
 
     // 4. Articulated Right Fishing Paw (calm circular water-stirring by default; occasional hook-scoop & paw-lick via library!)
     const sleepPawRx = 0.08 + Math.sin(ph.spine) * 0.018 + moodPose.sleepPawRx;

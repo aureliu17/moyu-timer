@@ -25,7 +25,7 @@
 | 上班偷摸 · 奶油手账 | 下班加班 · 委屈倒贴 |
 | :---: | :---: |
 | ![上班偷摸](docs/images/cream-journal.png) | ![加班倒贴](docs/images/overtime-downdown.png) |
-| **起名换装 · 来回摸头踩奶** | **可可夜读 · 金瞳小黑猫** |
+| **起名换装 · 来回摸头踩奶** | **可可夜读 · 黑白奶牛猫** |
 | ![猫猫换装与摸头](docs/images/skins-studio.png) | ![可可夜读](docs/images/cocoa-night.png) |
 
 ---
@@ -39,7 +39,7 @@
 - **安装版**：[Moyu-Timer-win-setup.exe](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-win-setup.exe)（`5.14 MB`，极老的 Win10 如果缺系统 WebView2，装这个会自动补上）
 
 ### macOS
-- **Apple Silicon（M1 / M2 / M3 / M4）**：[Moyu-Timer-mac-AppleSilicon.dmg](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-mac-AppleSilicon.dmg)（`5.11 MB`）
+- **Apple Silicon（M1 / M2 / M3 / M4）**：[Moyu-Timer-mac-AppleSilicon.dmg](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-mac-AppleSilicon.dmg)（`5.12 MB`）
 - **Intel 芯片**：[Moyu-Timer-mac-Intel.dmg](https://github.com/aureliu17/moyu-timer/releases/latest/download/Moyu-Timer-mac-Intel.dmg)（`5.24 MB`）
 - 拖进「应用程序」后运行，图标常驻在顶部菜单栏，不占 Dock。
 

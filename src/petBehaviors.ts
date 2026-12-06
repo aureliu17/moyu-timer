@@ -561,8 +561,10 @@ export function evaluateBehaviorOffsets(
       const sighCurve = u < 0.32 ? -Math.sin((u / 0.32) * Math.PI) * 0.6 : Math.sin(((u - 0.32) / 0.68) * Math.PI);
       spineRx += sighCurve * 0.085 * autoEnv;
       overtimeHeadRx += sighCurve * 0.14 * autoEnv;
-      earLRz += Math.max(0, sighCurve) * 0.18 * autoEnv;
-      earRRz -= Math.max(0, sighCurve) * 0.18 * autoEnv;
+      earLRx += Math.max(0, sighCurve) * 0.14 * autoEnv;
+      earRRx += Math.max(0, sighCurve) * 0.14 * autoEnv;
+      earLRz += Math.max(0, sighCurve) * 0.10 * autoEnv;
+      earRRz -= Math.max(0, sighCurve) * 0.10 * autoEnv;
       tailOvertimeOffset += sighCurve * 0.16 * autoEnv;
       break;
     }
@@ -572,8 +574,10 @@ export function evaluateBehaviorOffsets(
       overtimeHeadRx += sink * 0.21 * autoEnv;
       overtimeHeadRz += sink * 0.10 * autoEnv;
       spineRx += sink * 0.045 * autoEnv;
-      earLRz += sink * 0.18 * autoEnv;
-      earRRz -= sink * 0.18 * autoEnv;
+      earLRx += sink * 0.14 * autoEnv;
+      earRRx += sink * 0.14 * autoEnv;
+      earLRz += sink * 0.10 * autoEnv;
+      earRRz -= sink * 0.10 * autoEnv;
       break;
     }
 
@@ -591,11 +595,11 @@ export function evaluateBehaviorOffsets(
       overtimeHeadRx -= autoEnv * 0.28;
       overtimeHeadRz -= autoEnv * 0.16;
       overtimeHeadRy += Math.sin(auto.elapsed * 1.9) * 0.15 * autoEnv;
-      // Plaintively lifts droopy ears halfway while staring at user
-      earLRz -= autoEnv * 0.24;
-      earRRz += autoEnv * 0.24;
-      earLRx += autoEnv * 0.16;
-      earRRx += autoEnv * 0.16;
+      // Plaintively lifts forward-folded ears halfway up while staring at user
+      earLRz -= autoEnv * 0.22;
+      earRRz += autoEnv * 0.22;
+      earLRx -= autoEnv * 0.55;
+      earRRx -= autoEnv * 0.55;
       spineRx -= autoEnv * 0.035;
       break;
     }
